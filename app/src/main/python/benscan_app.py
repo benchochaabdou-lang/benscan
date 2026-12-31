@@ -3832,13 +3832,14 @@ NAV = """
   <a href="/" class="{h}">الفحص</a>
   <a href="/probe" class="{p}">فحص سريع (PROBE)</a>
   <a href="/history" class="{s}">السجل المحفوظ</a>
+  <a href="/about" class="{a}">حول التطبيق</a>
 </header>
 """
 
 
 def nav(active):
     return NAV.format(h="active" if active == "home" else "", p="active" if active == "probe" else "",
-                      s="active" if active == "history" else "")
+                      s="active" if active == "history" else "", a="active" if active == "about" else "")
 
 
 def index_page():
@@ -4561,6 +4562,26 @@ def history():
 def history_delete(scan_id):
     delete_saved_scan(scan_id)
     return redirect(url_for("history"))
+
+
+@app.route("/about")
+def about():
+    return f"""<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>حول BenScan</title>{BASE_HEAD}</head>
+<body>{nav('about')}
+<div class="wrap">
+  <div class="card" style="text-align:center">
+    <h2 style="margin-top:8px">BenScan</h2>
+    <p class="meta">NETWORK SCANNER</p>
+    <h3>حول التطبيق</h3>
+    <p>تطبيق لفحص وتحليل الشبكات المحلية والأجهزة والخدمات المتاحة عليها.</p>
+    <hr>
+    <p><strong>المطوّر:</strong> بن شوشة عبد المؤمن</p>
+    <p><strong>الإصدار:</strong> 1.0</p>
+    <p><strong>حقوق النشر:</strong> © 2026 BenScan</p>
+  </div>
+</div>
+</body></html>"""
 
 
 if __name__ == "__main__":
