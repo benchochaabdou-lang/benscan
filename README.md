@@ -30,6 +30,16 @@
 
 ## أبرز الإمكانيات
 
+### الفحص السريع PROBE - SMART
+نافذة مدمجة للوصول السريع إلى أدوات فحص وتحويل عناوين IP وأسماء النطاقات:
+- **تحويل Domain/SNI إلى IP:** أدخل اسم نطاق مثل `example.com` للحصول على عنوان IPv4 الذي يحله DNS.
+- **Reverse DNS (IP إلى اسم):** أدخل عنوان IP لمحاولة استخراج اسم المضيف المرتبط به عبر PTR، إذا كان سجل عكسي متاحاً.
+- **الفحص التلقائي IP/SNI:** يحاول تحديد نوع الهدف، واستخراج معلومات الاتصال، مع إمكانية متابعة فحص المنافذ وPing.
+- **مقارنة DNS:** مقارنة نتائج DNS المحلي مع DNS over HTTPS (DoH) للنطاق المدخل.
+- **فحص نطاق IP محلي:** فحص نطاق مصرح به، مع محاولة إظهار أسماء المضيفين للمضيفات النشطة وتصدير النتائج.
+
+> **تنبيه تقني:** التحويل من Domain إلى IP يعتمد على استجابة DNS المتاحة وقت الفحص. وقد لا يعيد Reverse DNS اسماً إذا لم يكن سجل PTR مضبوطاً؛ كما أن عنوان IP واحداً قد يخدم عدة نطاقات، لذلك لا يضمن الفحص العكسي اكتشاف كل النطاقات المستضافة عليه.
+
 ### اكتشاف الشبكات والأجهزة
 - فحص عناوين IP ونطاقات CIDR والشبكات المحلية.
 - اكتشاف الأجهزة باستخدام آليات مثل ARP وICMP، مع معلومات MAC والشركات المصنّعة عند توفرها.
@@ -111,6 +121,8 @@ BenScan مخصص للشبكات والأجهزة والأنظمة التي تم�
 
 **BenScan** is an Android network discovery and diagnostics application. It brings together local network and host discovery, TCP port and service checks, DNS and DoH diagnostics, TLS/SSL inspection, HTTP/HTTPS analysis, proxy checks, passive subdomain discovery, WHOIS/ASN lookups, scan history, and JSON/CSV exports.
 
+Its **PROBE - SMART** quick-scan area also provides Domain/SNI-to-IPv4 resolution, best-effort reverse IP-to-hostname lookup using PTR, automatic IP/SNI probing, local DNS versus DoH comparison, and authorized IP-range checks. Reverse DNS depends on PTR records and cannot reliably reveal every domain hosted on an IP address.
+
 The interface supports **Arabic**, **French**, and a **combined Arabic + French** mode. BenScan is built with Python 3.11, Flask, Chaquopy, Kotlin, Android WebView, and SQLite.
 
 Use it only on networks and systems you own or are explicitly authorized to assess.
@@ -118,6 +130,8 @@ Use it only on networks and systems you own or are explicitly authorized to asse
 ## 🇫🇷 Français
 
 **BenScan** est une application Android de découverte et de diagnostic réseau. Elle regroupe la découverte du réseau local et des appareils, l'analyse des ports TCP et des services, les diagnostics DNS/DoH, l'inspection TLS/SSL, les vérifications HTTP/HTTPS et proxy, la découverte passive de sous-domaines, les informations WHOIS/ASN, l'historique des analyses et l'export JSON/CSV.
+
+La zone **PROBE - SMART** propose également la résolution d'un domaine/SNI vers une adresse IPv4, la recherche inverse IP-vers-nom d'hôte via PTR (si disponible), le test automatique IP/SNI, la comparaison DNS local/DoH et l'analyse de plages IP autorisées. La résolution inverse dépend de l'existence d'un enregistrement PTR et ne permet pas de découvrir systématiquement tous les domaines hébergés sur une adresse IP.
 
 L'interface prend en charge **l'arabe**, **le français** et le **mode combiné arabe + français**. Utilisez l'application uniquement sur les réseaux et systèmes dont vous êtes propriétaire ou pour lesquels vous disposez d'une autorisation explicite.
 
