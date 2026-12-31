@@ -1,1 +1,11 @@
-ضع هنا نتيجة الأمر من PowerShell بعد حذف أي كلمات مرور أو مفاتيح سرية أو معلومات شخصية.
+BenScan - PowerShell inspection results
+======================================
+
+Paste the PowerShell output below this line.
+
+--- RESULTS START ---
+
+
+--- RESULTS END ---
+
+Before saving, remove passwords, signing keys, tokens, and personal information.
