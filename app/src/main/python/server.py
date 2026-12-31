@@ -1,16 +1,17 @@
 # جسر بين Android (Kotlin) وتطبيق Flask الموجود في benscan_app.py
 import os
-import socket
 import sys
 import threading
-import time
+
+from werkzeug.serving import make_server
 
 _started = False
+_server = None
 
 
 def start(files_dir, port=5000):
-    """يشغّل السيرفر على 127.0.0.1 فقط (ما يتوصلش له أي جهاز آخر على الواي فاي)."""
-    global _started
+    """يشغّل السيرفر على 127.0.0.1 فقط، ويؤكد فتح المنفذ قبل إرجاع التحكم إلى Android."""
+    global _started, _server
     port = int(port)
     if _started:
         return port
@@ -27,18 +28,10 @@ def start(files_dir, port=5000):
 
     import benscan_app  # يُقرأ BENSCAN_DB عند الاستيراد
 
-    def run():
-        benscan_app.app.run(host="127.0.0.1", port=port, debug=False,
-                            threaded=True, use_reloader=False)
-
-    threading.Thread(target=run, daemon=True).start()
+    # make_server يفتح المنفذ هنا؛ أي خطأ في الربط يظهر مباشرة إلى Kotlin.
+    # لا نبدأ خيط الخدمة إلا بعد نجاح إنشاء خادم HTTP.
+    _server = make_server("127.0.0.1", port, benscan_app.app, threaded=True)
+    threading.Thread(target=_server.serve_forever, daemon=True,
+                     name="BenScan-Flask").start()
     _started = True
-
-    # ننتظر حتى يفتح المنفذ قبل ما الواجهة تحمّل الصفحة
-    for _ in range(100):
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-                break
-        except OSError:
-            time.sleep(0.1)
     return port
