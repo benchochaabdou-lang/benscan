@@ -3828,17 +3828,18 @@ if ('serviceWorker' in navigator) {
 
 NAV = """
 <header>
-  <strong>benScan v6</strong>
+  <strong>BenScan 1.0</strong>
   <a href="/" class="{h}">الفحص</a>
   <a href="/probe" class="{p}">فحص سريع (PROBE)</a>
   <a href="/history" class="{s}">السجل المحفوظ</a>
+  <a href="/about" class="{a}">حول التطبيق</a>
 </header>
 """
 
 
 def nav(active):
     return NAV.format(h="active" if active == "home" else "", p="active" if active == "probe" else "",
-                      s="active" if active == "history" else "")
+                      s="active" if active == "history" else "", a="active" if active == "about" else "")
 
 
 def index_page():
@@ -3850,7 +3851,7 @@ def index_page():
             f"<span class='meta'>{esc(j['created_at'])}</span></li>" for j in jobs)
     jobs_html = f"<ul>{job_items}</ul>" if jobs else "<p class='meta'>لا توجد فحوصات حالية.</p>"
     return f"""<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>benScan v6</title>{BASE_HEAD}</head>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>BenScan 1.0</title>{BASE_HEAD}</head>
 <body>{nav('home')}
 <div class="wrap">
   <div class="card">
@@ -4561,6 +4562,30 @@ def history():
 def history_delete(scan_id):
     delete_saved_scan(scan_id)
     return redirect(url_for("history"))
+
+
+@app.route("/about")
+def about():
+    return f"""<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>حول BenScan</title>{BASE_HEAD}</head>
+<body>{nav('about')}
+<div class="wrap">
+  <div class="card" style="text-align:center">
+    <h2 style="margin-top:8px">BenScan</h2>
+    <p class="meta">NETWORK SCANNER</p>
+    <h3>حول التطبيق</h3>
+    <p>منصة أندرويد لاكتشاف الشبكات وتحليل الأجهزة والخدمات وتشخيص الاتصالات، تجمع أدوات الفحص في واجهة واحدة.</p>
+    <p>تشمل الإمكانيات فحص الشبكة المحلية ومنافذ TCP، وتشخيص DNS وDoH، وتحليل HTTP/HTTPS وشهادات TLS/SSL، وفحص PROBE - SMART، وحفظ سجل الفحوصات وتصدير النتائج بصيغ JSON وCSV.</p>
+    <p><strong>اللغات:</strong> العربية، الفرنسية، والوضع المزدوج.</p>
+    <hr>
+    <p><strong>المطوّر:</strong> بن شوشة عبد المؤمن</p>
+    <p><strong>إصدار التطبيق:</strong> 1.0</p>
+    <p><strong>محرك الفحص:</strong> 7.5-fr</p>
+    <p><strong>حقوق النشر:</strong> © 2026 BenScan</p>
+    <p class="meta">للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.</p>
+  </div>
+</div>
+</body></html>"""
 
 
 if __name__ == "__main__":
