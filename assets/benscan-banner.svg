@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+<title id="title">BenScan — Advanced Network Discovery &amp; Diagnostic Platform</title>
+<desc id="desc">A dark technical banner showing BenScan network discovery, diagnostics, Android interface mockups, and key capabilities.</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#06111f"/><stop offset=".55" stop-color="#081d2c"/><stop offset="1" stop-color="#020912"/></linearGradient>
+ <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#22d3ee"/><stop offset="1" stop-color="#0e7490"/></linearGradient>
+ <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#102a3a"/><stop offset="1" stop-color="#091925"/></linearGradient>
+ <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#1b5268" stroke-opacity=".22" stroke-width="1"/></pattern>
+ <filter id="glow"><feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="1600" height="900" rx="30" fill="url(#bg)"/><rect width="1600" height="900" rx="30" fill="url(#grid)"/>
+<g opacity=".25" stroke="#0ea5c6" fill="none"><path d="M0 220L160 150 280 235 420 130 560 210M0 730L150 640 290 720 430 610 570 700"/><circle cx="160" cy="150" r="5" fill="#22d3ee"/><circle cx="280" cy="235" r="5" fill="#22d3ee"/><circle cx="420" cy="130" r="5" fill="#22d3ee"/><circle cx="150" cy="640" r="5" fill="#22d3ee"/></g>
+<!-- brand -->
+<g transform="translate(72 72)">
+ <path d="M76 0L145 28V91C145 143 112 181 76 201 40 181 7 143 7 91V28Z" fill="#0a2637" stroke="url(#cyan)" stroke-width="7"/>
+ <circle cx="76" cy="91" r="35" fill="none" stroke="#22d3ee" stroke-width="5"/><path d="M76 56V91L107 111M76 91L48 116M76 91L105 65" stroke="#67e8f9" stroke-width="4" stroke-linecap="round"/>
+ <g fill="#67e8f9"><circle cx="76" cy="56" r="7"/><circle cx="107" cy="111" r="7"/><circle cx="48" cy="116" r="7"/><circle cx="105" cy="65" r="7"/><circle cx="76" cy="91" r="8"/></g>
+</g>
+<text x="250" y="142" fill="#f1faff" font-family="Arial,sans-serif" font-size="78" font-weight="700">Ben<tspan fill="#22d3ee">Scan</tspan></text>
+<text x="254" y="194" fill="#b7d9e8" font-family="Arial,sans-serif" font-size="28" letter-spacing="2">ADVANCED NETWORK DISCOVERY &amp; DIAGNOSTICS</text>
+<g transform="translate(76 270)">
+ <rect width="540" height="50" rx="25" fill="#0c3445" stroke="#167b96"/>
+ <text x="270" y="33" text-anchor="middle" fill="#a5f3fc" font-family="Arial,sans-serif" font-size="21" font-weight="700">ANDROID  •  PYTHON 3.11  •  CHAQUOPY  •  FLASK</text>
+</g>
+<text x="78" y="390" fill="#ecfeff" font-family="Arial,sans-serif" font-size="31" font-weight="700">اكتشف شبكتك. حلّل الخدمات. افهم الاتصالات.</text>
+<text x="80" y="438" fill="#a9c7d6" font-family="Arial,sans-serif" font-size="23">منصة عملية لفحص الشبكات المحلية وتحليل الأهداف</text>
+<text x="80" y="474" fill="#a9c7d6" font-family="Arial,sans-serif" font-size="23">وتشخيص DNS وTLS والاتصال وأدوات الويب.</text>
+<!-- language pills -->
+<g font-family="Arial,sans-serif" font-size="19" font-weight="700">
+ <rect x="80" y="510" width="120" height="42" rx="21" fill="#075e57"/><text x="140" y="538" text-anchor="middle" fill="#d1fae5">العربية</text>
+ <rect x="212" y="510" width="130" height="42" rx="21" fill="#153d70"/><text x="277" y="538" text-anchor="middle" fill="#dbeafe">Français</text>
+ <rect x="354" y="510" width="185" height="42" rx="21" fill="#49315f"/><text x="446" y="538" text-anchor="middle" fill="#f3e8ff">عربي + Français</text>
+</g>
+<!-- feature cards -->
+<g transform="translate(76 600)" font-family="Arial,sans-serif">
+ <g><rect width="250" height="100" rx="16" fill="url(#panel)" stroke="#1b5369"/><circle cx="42" cy="40" r="19" fill="#0e7490"/><path d="M33 40h18M42 31v18" stroke="#cffafe" stroke-width="3"/><text x="74" y="38" fill="#e0faff" font-size="19" font-weight="700">LAN Discovery</text><text x="74" y="68" fill="#9fbac9" font-size="15">IP • CIDR • ARP • mDNS</text></g>
+ <g transform="translate(265)"><rect width="250" height="100" rx="16" fill="url(#panel)" stroke="#1b5369"/><circle cx="42" cy="40" r="19" fill="#0e7490"/><path d="M31 40h22M42 29v22" stroke="#cffafe" stroke-width="3"/><text x="74" y="38" fill="#e0faff" font-size="19" font-weight="700">Ports &amp; Services</text><text x="74" y="68" fill="#9fbac9" font-size="15">TCP • HTTP • Banner</text></g>
+ <g transform="translate(0 115)"><rect width="250" height="100" rx="16" fill="url(#panel)" stroke="#1b5369"/><circle cx="42" cy="40" r="19" fill="#0e7490"/><path d="M29 40q13-19 26 0q-13 19-26 0Z" fill="none" stroke="#cffafe" stroke-width="2"/><text x="74" y="38" fill="#e0faff" font-size="19" font-weight="700">DNS &amp; DoH</text><text x="74" y="68" fill="#9fbac9" font-size="15">Records • Diagnostics</text></g>
+ <g transform="translate(265 115)"><rect width="250" height="100" rx="16" fill="url(#panel)" stroke="#1b5369"/><circle cx="42" cy="40" r="19" fill="#0e7490"/><path d="M32 32h20v17H32zM36 52h12" fill="none" stroke="#cffafe" stroke-width="2"/><text x="74" y="38" fill="#e0faff" font-size="19" font-weight="700">TLS / Web</text><text x="74" y="68" fill="#9fbac9" font-size="15">SSL • WS • QUIC • CDN</text></g>
+</g>
+<!-- device mockups -->
+<g transform="translate(720 95)">
+ <rect x="0" y="40" width="330" height="610" rx="38" fill="#03080d" stroke="#426173" stroke-width="5"/>
+ <rect x="15" y="65" width="300" height="560" rx="25" fill="#081b28"/>
+ <rect x="110" y="49" width="110" height="9" rx="5" fill="#345366"/>
+ <text x="38" y="108" fill="#e8fbff" font-family="Arial,sans-serif" font-size="25" font-weight="700">◈ BenScan</text>
+ <rect x="32" y="135" width="266" height="105" rx="13" fill="#10374a" stroke="#14617b"/>
+ <text x="52" y="170" fill="#baf6ff" font-family="Arial,sans-serif" font-size="19" font-weight="700">فحص الشبكة المحلية</text><text x="52" y="200" fill="#9bbdce" font-family="Arial,sans-serif" font-size="15">192.168.1.0/24</text>
+ <rect x="52" y="212" width="225" height="8" rx="4" fill="#0ea5b7"/>
+ <g font-family="Arial,sans-serif"><rect x="32" y="260" width="126" height="100" rx="12" fill="#0d2b3b" stroke="#1d5268"/><text x="95" y="298" text-anchor="middle" fill="#67e8f9" font-size="18">TCP</text><text x="95" y="328" text-anchor="middle" fill="#e0faff" font-size="15">Ports</text><rect x="172" y="260" width="126" height="100" rx="12" fill="#0d2b3b" stroke="#1d5268"/><text x="235" y="298" text-anchor="middle" fill="#67e8f9" font-size="18">DNS</text><text x="235" y="328" text-anchor="middle" fill="#e0faff" font-size="15">DoH</text>
+ <rect x="32" y="380" width="266" height="58" rx="10" fill="#0d2b3b"/><circle cx="55" cy="409" r="8" fill="#22c55e"/><text x="75" y="415" fill="#e0faff" font-size="16">192.168.1.1  •  Router</text>
+ <rect x="32" y="450" width="266" height="58" rx="10" fill="#0d2b3b"/><circle cx="55" cy="479" r="8" fill="#22c55e"/><text x="75" y="485" fill="#e0faff" font-size="16">192.168.1.12  •  Device</text>
+ <rect x="32" y="520" width="266" height="58" rx="10" fill="#0d2b3b"/><circle cx="55" cy="549" r="8" fill="#f59e0b"/><text x="75" y="555" fill="#e0faff" font-size="16">192.168.1.20  •  NAS</text></g>
+</g>
+<g transform="translate(1090 155)">
+ <rect width="360" height="540" rx="36" fill="#03080d" stroke="#426173" stroke-width="5"/><rect x="14" y="18" width="332" height="504" rx="25" fill="#081b28"/>
+ <text x="38" y="68" fill="#e8fbff" font-family="Arial,sans-serif" font-size="23" font-weight="700">Scan Results</text>
+ <text x="38" y="100" fill="#8cb5c8" font-family="Arial,sans-serif" font-size="15">Network • Hosts • Services</text>
+ <g font-family="Arial,sans-serif" font-size="16">
+ <rect x="28" y="125" width="304" height="78" rx="12" fill="#103044" stroke="#1c5268"/><circle cx="54" cy="164" r="11" fill="#22d3ee"/><text x="80" y="158" fill="#e5faff" font-weight="700">192.168.1.1</text><text x="80" y="181" fill="#9ebdca" font-size="14">Router • 3 open ports</text>
+ <rect x="28" y="216" width="304" height="78" rx="12" fill="#103044" stroke="#1c5268"/><circle cx="54" cy="255" r="11" fill="#22d3ee"/><text x="80" y="249" fill="#e5faff" font-weight="700">example.local</text><text x="80" y="272" fill="#9ebdca" font-size="14">DNS • TLS • HTTP</text>
+ <rect x="28" y="307" width="304" height="78" rx="12" fill="#103044" stroke="#1c5268"/><circle cx="54" cy="346" r="11" fill="#22d3ee"/><text x="80" y="340" fill="#e5faff" font-weight="700">Proxy diagnostics</text><text x="80" y="363" fill="#9ebdca" font-size="14">HTTP CONNECT • SOCKS5</text>
+ <rect x="28" y="398" width="304" height="78" rx="12" fill="#103044" stroke="#1c5268"/><circle cx="54" cy="437" r="11" fill="#22d3ee"/><text x="80" y="431" fill="#e5faff" font-weight="700">Reports &amp; History</text><text x="80" y="454" fill="#9ebdca" font-size="14">JSON • CSV • SQLite</text>
+ </g>
+</g>
+<!-- footer -->
+<path d="M70 790H1530" stroke="#1b5268" stroke-width="2"/>
+<text x="80" y="835" fill="#f0fdff" font-family="Arial,sans-serif" font-size="24" font-weight="700">بن شوشة عبد المؤمن</text>
+<text x="80" y="868" fill="#8eb1c2" font-family="Arial,sans-serif" font-size="17">Developer • BenScan 1.0 • Android</text>
+<text x="1520" y="835" text-anchor="end" fill="#9fbac9" font-family="Arial,sans-serif" font-size="18">Explore. Analyze. Understand.</text>
+<text x="1520" y="868" text-anchor="end" fill="#5e8294" font-family="Arial,sans-serif" font-size="15">For authorized networks and systems only</text>
+</svg>
