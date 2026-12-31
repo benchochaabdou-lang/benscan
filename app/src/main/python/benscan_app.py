@@ -3973,7 +3973,7 @@ modeChanged();
 
 JOB_PAGE = """<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تفاصيل الفحص</title>""" + BASE_HEAD + """</head>
-<body>""" + NAV.format(h="", p="", s="") + """
+<body>""" + NAV.format(h="", p="", s="", a="") + """
 <div class="wrap">
   <div class="card">
     <h3 id="title">...</h3>
@@ -4105,7 +4105,7 @@ poll();
 
 PROBE_PAGE = """<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>PROBE - SMART</title>""" + BASE_HEAD + """</head>
-<body>""" + NAV.format(h="", p="active", s="") + """
+<body>""" + NAV.format(h="", p="active", s="", a="") + """
 <div class="wrap">
   <div class="card">
     <h3>فحص سريع (PROBE - SMART)</h3>
