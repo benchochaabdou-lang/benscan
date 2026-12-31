@@ -1,3 +1,4 @@
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,14 +11,16 @@ android {
 
     defaultConfig {
         applicationId = "com.benscan.app"
-        minSdk = 24            // Chaquopy يتطلب 24 أو أعلى
+        minSdk = 24
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
 
         ndk {
-            // أغلب الهواتف: ARM64 و ARMv7. نحدّد لتقليل حجم APK
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf(
+                "arm64-v8a",
+                "armeabi-v7a"
+            )
         }
     }
 
@@ -31,6 +34,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlinOptions {
         jvmTarget = "17"
     }
@@ -39,8 +43,10 @@ android {
 chaquopy {
     defaultConfig {
         version = "3.11"
+
         pip {
             install("flask==3.0.3")
+            install("cryptography==42.0.8")
         }
     }
 }
