@@ -1497,7 +1497,6 @@ def probe_port_full(host, ips, port, timeout, domain, methods=("GET",), features
         try:
             connected_sock = socket.create_connection((ip, port), timeout=min(timeout, 3.5))
         except Exception: return None
-
     if not is_http_like and not is_tls_port:
         cls_srv, banner = grab_banner(connected_sock, port, timeout=1.5)
         try: connected_sock.close()
@@ -1563,7 +1562,9 @@ def probe_port_full(host, ips, port, timeout, domain, methods=("GET",), features
         f_parsed, f_host, f_ip, f_port, f_tls, f_tinfo, chain, ext, por = follow_redirects(
             parsed, host, ip, port, timeout, domain, use_tls, used_method, False)
         redirect_chain = chain; final_status = f_parsed.get("status_code")
-        final_url = f"https://{f_host}{':' + str(f_port) if f_port not in (80,443) else ''}" if f_host else ""
+        final_scheme = "https" if f_tls else "http"
+        default_port = 443 if f_tls else 80
+        final_url = f"{final_scheme}://{f_host}{':' + str(f_port) if f_port != default_port else ''}" if f_host else ""
         external_redir = ext; portal_redir = por
         if not ext and not por and f_parsed.get("ok_http"):
             parsed = f_parsed
@@ -2997,8 +2998,7 @@ def run_cidr_flow(args, features):
     print(f"\n[*] Phase 1: TCP state sweep لـ {len(alive)} جهاز على {len(ports)} منفذ ...", flush=True)
     t_p1 = time.monotonic()
     open_map, counters, all_results = phase1_tcp_sweep(
-        targets_ips, ports, args.timeout or 1.0, args.workers or 64, 1, collect_all=True
-    )
+        targets_ips, ports, args.timeout or 1.0, args.workers or 64, 1, collect_all=True    )
     print(f"[*] انتهت في {int(time.monotonic()-t_p1)}ث | open={counters['open']} closed={counters['closed']} filtered={counters['filtered']}")
     # كشف الـ catch-all على مستوى الجهاز (مثل وضع المنافذ): نتائج 'مفتوح' عليهم غير موثوقة
     suspect = detect_port_catchall(targets_ips, args.timeout or 1.0, args.workers or 64)
@@ -4058,6 +4058,7 @@ def index_page():
         <label><input type="checkbox" name="ping" value="1"> ping (حالة الأجهزة)</label>
         <label><input type="checkbox" name="dns" value="1"> dns (للدومين)</label>
         <label><input type="checkbox" name="sub" value="1"> sub (موارد فرعية)</label>
+        <label><input type="checkbox" name="sub_all" value="1"> CDN خارجي (السماح بفحص الموارد خارج النطاق)</label>
         <label><input type="checkbox" name="keep" value="1"> keep (أظهر catch-all وISP)</label>
       </div>
 
@@ -4237,7 +4238,7 @@ function render(d) {
   }
   if(d.stage_timings&&d.stage_timings.length){html+='<h4>زمن المراحل</h4><table><tr><th>المرحلة</th><th>ثانية</th></tr>';for(const t of d.stage_timings)html+=`<tr><td>${esc(t.stage)}</td><td>${esc(t.seconds)}</td></tr>`;html+='</table>';}
   if(d.features_summary){
-    const f=d.features_summary, labels={follow:'تتبع التحويلات',tech:'كشف التقنية و CDN',whois:'WHOIS / ASN',ping:'فحص Ping',dns:'فحص DNS',subresources:'الموارد الفرعية'};
+    const f=d.features_summary, labels={follow:'تتبع التحويلات',tech:'كشف التقنية و CDN',whois:'WHOIS / ASN',ping:'فحص Ping',dns:'فحص DNS',subresources:'الموارد الفرعية',subresources_allhosts:'الموارد الخارجية / CDN'};
     const enabled=Object.keys(labels).filter(k=>!!f[k]).map(k=>labels[k]);
     const methods=Array.isArray(f.methods)?f.methods.join(', '):'GET';
     html+='<h4>الخيارات المفعّلة</h4><div class="checks"><span class="badge ok">طرق HTTP: '+esc(methods)+'</span>';
@@ -4496,9 +4497,9 @@ def start_scan():
         "methods": methods,
         "features": {"follow": bool(f.get("follow")), "tech": bool(f.get("tech")),
                      "whois": bool(f.get("whois")), "ping": bool(f.get("ping")),
-                     "dns": bool(f.get("dns")), "subresources": bool(f.get("sub"))},
-        "keep": bool(f.get("keep")),
-        "offline": bool(f.get("offline")),
+                     "dns": bool(f.get("dns")), "subresources": bool(f.get("sub")),
+                     "subresources_allhosts": bool(f.get("sub_all"))},
+        "keep": bool(f.get("keep")),        "offline": bool(f.get("offline")),
         "resolve_save": bool(f.get("resolve_save")),
         "resolve_only": bool(f.get("resolve_only")),
         "pause": bool(f.get("pause")),
