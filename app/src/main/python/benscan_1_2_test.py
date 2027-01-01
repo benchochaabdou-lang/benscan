@@ -3818,8 +3818,11 @@ button.ok { background:var(--ok); color:#052e16; }
 .tab-btn.active { background:var(--card); color:var(--accent); border-color:var(--accent); }
 .kv-table td:first-child { color:var(--muted); width:170px; font-weight:600; }
 pre.out { background:#020617; color:#e2e8f0; padding:12px; border-radius:8px; overflow:auto; font-size:12px; direction:ltr; text-align:left; max-height:360px; white-space:pre-wrap; }
-table { width:100%; border-collapse:collapse; font-size:13px; direction:ltr; text-align:left; }
+table { width:100%; min-width:560px; border-collapse:collapse; font-size:13px; direction:ltr; text-align:left; }
+/* Keep wide result tables usable on phones without stretching the whole page. */
+.card table { display:block; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
 th, td { padding:8px; border-bottom:1px solid var(--line); vertical-align:top; }
+@media(max-width:600px){ table{font-size:12px} th,td{padding:7px;white-space:nowrap} }
 th { color:var(--muted); font-weight:600; }
 .badge { padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; background:#334155; display:inline-block; }
 .badge.ok { background:#14532d; color:#86efac; }
@@ -3894,9 +3897,11 @@ if(sel.value!=='ar'){
  const observer=new MutationObserver(records=>{for(const rec of records){if(rec.type==='childList'){rec.addedNodes.forEach(n=>{if(n.nodeType===Node.ELEMENT_NODE)translateRoot(n);else if(n.nodeType===Node.TEXT_NODE){let v=n.nodeValue;for(const k of Object.keys(translations[sel.value]).sort((a,b)=>b.length-a.length))if(v.includes(k))v=v.split(k).join(translations[sel.value][k]);n.nodeValue=v;}});}else if(rec.type==='characterData'){let v=rec.target.nodeValue;for(const k of Object.keys(translations[sel.value]).sort((a,b)=>b.length-a.length))if(v.includes(k))v=v.split(k).join(translations[sel.value][k]);if(v!==rec.target.nodeValue)rec.target.nodeValue=v;}}});
  observer.observe(document.body,{subtree:true,childList:true,characterData:true});
 }
-if(localStorage.getItem('benscan_theme')==='light')document.body.classList.add('bs-light');
-c.querySelector('#bsTheme').onclick=()=>{document.body.classList.toggle('bs-light');localStorage.setItem('benscan_theme',document.body.classList.contains('bs-light')?'light':'dark')};
-const tick=()=>{const x=c.querySelector('#bsClock');if(x)x.textContent=new Date().toLocaleString(sel.value==='fr'?'fr-FR':sel.value==='en'?'en-US':'ar-DZ')};tick();setInterval(tick,1000);
+const themeBtn=c.querySelector('#bsTheme');
+function setTheme(mode){const light=mode==='light';document.body.classList.toggle('bs-light',light);localStorage.setItem('benscan_theme',light?'light':'dark');themeBtn.textContent=light?'☾':'☀';themeBtn.title=light?'Activer le mode sombre / تفعيل الوضع الداكن':'Activer le mode clair / تفعيل الوضع الفاتح';themeBtn.setAttribute('aria-label',themeBtn.title)}
+setTheme(localStorage.getItem('benscan_theme')==='light'?'light':'dark');
+themeBtn.onclick=()=>setTheme(document.body.classList.contains('bs-light')?'dark':'light');
+const tick=()=>{const x=c.querySelector('#bsClock');if(x){const locale=sel.value==='fr'?'fr-FR':sel.value==='en'?'en-US':'ar-DZ';x.textContent=new Date().toLocaleString(locale,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})}};tick();setInterval(tick,1000);
 })();
 </script><style>
 body.bs-light{--bg:#f1f5f9;--card:#fff;--line:#cbd5e1;--text:#0f172a;--muted:#475569}body.bs-light header{background:#e2e8f0}
@@ -4162,7 +4167,14 @@ function render(d) {
     html += '</table>';
   }
   if(d.stage_timings&&d.stage_timings.length){html+='<h4>زمن المراحل</h4><table><tr><th>المرحلة</th><th>ثانية</th></tr>';for(const t of d.stage_timings)html+=`<tr><td>${esc(t.stage)}</td><td>${esc(t.seconds)}</td></tr>`;html+='</table>';}
-  if(d.features_summary){html+='<h4>الخيارات المفعّلة</h4><p class="meta">'+esc(JSON.stringify(d.features_summary))+'</p>';}
+  if(d.features_summary){
+    const f=d.features_summary, labels={follow:'تتبع التحويلات',tech:'كشف التقنية و CDN',whois:'WHOIS / ASN',ping:'فحص Ping',dns:'فحص DNS',subresources:'الموارد الفرعية'};
+    const enabled=Object.keys(labels).filter(k=>!!f[k]).map(k=>labels[k]);
+    const methods=Array.isArray(f.methods)?f.methods.join(', '):'GET';
+    html+='<h4>الخيارات المفعّلة</h4><div class="checks"><span class="badge ok">طرق HTTP: '+esc(methods)+'</span>';
+    html+=enabled.length?enabled.map(x=>'<span class="badge">'+esc(x)+'</span>').join(''):'<span class="meta">لا توجد خيارات إضافية مفعّلة.</span>';
+    html+='</div>';
+  }
   if(d.counters){html+='<div class="kpi-grid"><div class="kpi"><div class="k">Open</div><div class="v">'+esc(d.counters.open??0)+'</div></div><div class="kpi"><div class="k">Closed</div><div class="v">'+esc(d.counters.closed??0)+'</div></div><div class="kpi"><div class="k">Filtered</div><div class="v">'+esc(d.counters.filtered??0)+'</div></div></div>';}
   if (d.lan_rows && d.lan_rows.length) {
     html += '<h4 style="margin-top:14px">جدول الشبكة</h4><table><tr><th>IP</th><th>الحالة</th><th>الاسم</th><th>الشركة (MAC)</th><th>المنافذ</th><th>تحذيرات</th></tr>';
