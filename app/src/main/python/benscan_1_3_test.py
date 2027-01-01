@@ -4577,11 +4577,22 @@ def job_next(job_id):
 
 @app.route("/api/job/<job_id>")
 def api_job(job_id):
+    # أثناء الفحص نرسل بيانات التقدم الخفيفة فقط؛ الجداول الكبيرة تُرسل مرة
+    # واحدة بعد انتهاء المهمة لتجنب تجميد المتصفح عند كل تحديث.
     with JOBS_LOCK:
         job = JOBS.get(job_id)
         if not job:
             return jsonify({"error": "not_found"}), 404
-        return jsonify(_public(job))
+        status = job.get("status")
+        if status in ("running", "waiting"):
+            keys = ("id", "created_at", "mode", "target", "status", "stage",
+                    "stages", "stage_timings", "pct", "waiting", "decision",
+                    "logs", "subs_total", "ips_ready", "ips_count", "counters",
+                    "error", "ports_spec", "source_stats", "features_summary")
+            data = {k: job.get(k) for k in keys}
+        else:
+            data = _public(job)
+    return jsonify(data)
 
 
 @app.route("/api/job/<job_id>/export/<fmt>")
