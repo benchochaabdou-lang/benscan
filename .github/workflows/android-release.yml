@@ -1,9 +1,12 @@
-name: BenScan Android Release
+name: BenScan Signed Release
 
 on:
   push:
-    branches:
-      - main
+    branches: [update/1.1]
+    paths:
+      - "app/**"
+      - "tools/**"
+      - ".github/workflows/android-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -27,14 +30,30 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Check Python syntax and navigation templates
+        run: |
+          python -m py_compile app/src/main/python/benscan_app.py app/src/main/python/server.py tools/check_templates.py
+          python tools/check_templates.py
+
       - name: Restore signing keystore
         env:
           BENSCAN_KEYSTORE_BASE64: ${{ secrets.BENSCAN_KEYSTORE_BASE64 }}
         run: |
           test -n "$BENSCAN_KEYSTORE_BASE64" || (echo "Missing BENSCAN_KEYSTORE_BASE64 secret" && exit 1)
           mkdir -p "$RUNNER_TEMP/signing"
-          echo "$BENSCAN_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/release.jks"
+          printf '%s' "$BENSCAN_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/release.jks"
           test -s "$RUNNER_TEMP/signing/release.jks"
+
+      - name: Install Android SDK build tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install apksigner
+        run: |
+          sdkmanager --install "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -53,10 +72,17 @@ jobs:
           test -n "$BENSCAN_KEY_PASSWORD" || (echo "Missing BENSCAN_KEY_PASSWORD secret" && exit 1)
           gradle assembleRelease
 
-      - name: Upload signed APK
+      - name: Verify APK signature and calculate checksum
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          sha256sum "$APK"
+
+      - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: BenScan-Release-APK
+          name: BenScan-v1.1-Release
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
