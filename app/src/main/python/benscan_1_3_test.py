@@ -3818,7 +3818,11 @@ def run_job(job_id):
             with JOBS_LOCK:
                 job["lan_rows"] = rows
 
-        catch = bs.detect_port_catchall(tg, tout, wk) if (tg and cnt.get("open")) else set()
+        # Port-only mode must finish immediately after the TCP sweep.
+        # Catch-all detection performs extra network probes and is unnecessary
+        # when the user explicitly selected a ports-only scan.
+        catch = (bs.detect_port_catchall(tg, tout, wk)
+                 if (mode != "ports_only" and tg and cnt.get("open")) else set())
         if catch:
             log(f"{len(catch)} هدف يقبل كل المنافذ (catch-all)، مخفي إلا إذا فعّلت keep.")
 
