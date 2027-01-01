@@ -44,9 +44,9 @@ jobs:
       - name: Build signed Release APK
         env:
           BENSCAN_KEYSTORE_PATH: ${{ runner.temp }}/signing/release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          BENSCAN_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          BENSCAN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          BENSCAN_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           test -n "$KEYSTORE_PASSWORD" || (echo "Missing KEYSTORE_PASSWORD secret" && exit 1)
           test -n "$KEY_ALIAS" || (echo "Missing KEY_ALIAS secret" && exit 1)
