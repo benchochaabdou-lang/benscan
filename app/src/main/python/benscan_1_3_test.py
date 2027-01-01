@@ -3841,24 +3841,69 @@ def run_job(job_id):
                 return
             items = [(h, p, mm) for (h, p), mm in sorted(om.items()) if keep or h not in catch][:ms]
             stage("فحص HTTP/TLS", 0)
-            for idx, (h, p, mm) in enumerate(items, 1):
-                setpct(round(idx * 100 / max(len(items), 1), 1))
+            total_http = len(items)
+            completed_http = 0
+            # Bound concurrency for mobile devices; cap each socket/request timeout too.
+            http_workers = max(1, min(8, int(wk or 8), total_http or 1))
+            per_port_timeout = 30.0
+            probe_timeout = min(max(float(tout or 3.0), 1.0), 5.0)
+
+            def _probe_one(item):
+                h, p, mm = item
                 ip = mm.get("ip", h)
+                started = time.monotonic()
                 try:
-                    res = bs.probe_port_full(h, [ip], p, tout, dom or h, methods, feats)
-                except Exception as e:
-                    log(f"{h}:{p} خطأ: {e}")
-                    continue
-                if not res:
-                    log(f"{h}:{p} لا يرد")
-                    continue
-                if not keep and res.get("auth") == "ISP_PORTAL":
-                    continue
-                if not keep and res.get("class") == "CATCH_ALL":
-                    continue
-                res["device"] = names.get(ip, "")
-                results.append(res)
-                log(f"{h}:{p} [{res.get('class', '')}] {res.get('status_line', '')}")
+                    res = bs.probe_port_full(h, [ip], p, probe_timeout, dom or h, methods, feats)
+                    elapsed = time.monotonic() - started
+                    if elapsed > per_port_timeout:
+                        return item, None, "انتهت المهلة (30 ثانية)"
+                    return item, res, None
+                except Exception as exc:
+                    return item, None, str(exc)[:160]
+
+            pool = ThreadPoolExecutor(max_workers=http_workers)
+            pending = {pool.submit(_probe_one, item): (item, time.monotonic()) for item in items}
+            try:
+                while pending:
+                    done = [future for future in pending if future.done()]
+                    now = time.monotonic()
+                    expired = [future for future, (_item, started) in pending.items()
+                               if now - started >= per_port_timeout]
+                    for future in expired:
+                        item, _started = pending.pop(future)
+                        future.cancel()
+                        h, p, _mm = item
+                        completed_http += 1
+                        log(f"{h}:{p} انتهت المهلة (30 ثانية)، تم تجاوز المنفذ.")
+                        setpct(round(completed_http * 100 / max(total_http, 1), 1))
+                    for future in done:
+                        if future not in pending:
+                            continue
+                        item, _started = pending.pop(future)
+                        h, p, mm = item
+                        try:
+                            _item, res, error = future.result()
+                        except Exception as exc:
+                            res, error = None, str(exc)[:160]
+                        completed_http += 1
+                        setpct(round(completed_http * 100 / max(total_http, 1), 1))
+                        ip = mm.get("ip", h)
+                        if error:
+                            log(f"{h}:{p} خطأ: {error}")
+                        elif not res:
+                            log(f"{h}:{p} لا يرد")
+                        elif not keep and (res.get("auth") == "ISP_PORTAL" or res.get("class") == "CATCH_ALL"):
+                            log(f"{h}:{p} تم استبعاد نتيجة بوابة/خدمة عامة.")
+                        else:
+                            res["device"] = names.get(ip, "")
+                            results.append(res)
+                            log(f"{h}:{p} [{res.get('class', '')}] {res.get('status_line', '')}")
+                    if pending and not done and not expired:
+                        time.sleep(0.1)
+            finally:
+                # Do not block the web worker waiting for a timed-out socket probe.
+                pool.shutdown(wait=False, cancel_futures=True)
+            setpct(100)
 
         with JOBS_LOCK:
             job["results"] = results
@@ -4316,13 +4361,18 @@ function render(d) {
   document.getElementById('logs').textContent = (d.logs || []).join('\\n');
 }
 async function poll() {
+  const controller = new AbortController();
+  const requestTimer = setTimeout(() => controller.abort(), 10000);
   try {
-    const r = await fetch(`/api/job/${jobId}`);
+    const r = await fetch(`/api/job/${jobId}`, {signal: controller.signal, cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     render(d);
     if (d.status === 'running' || d.status === 'waiting') setTimeout(poll, 1200);
   } catch (e) {
     setTimeout(poll, 2500);
+  } finally {
+    clearTimeout(requestTimer);
   }
 }
 poll();
