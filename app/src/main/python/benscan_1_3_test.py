@@ -3502,9 +3502,24 @@ def _build_result_sets(job):
             success_domains.append({"domain": host, "ip": ip, "dns_status": "resolved"})
     failed_domains = [{"domain": str(x), "reason": "DNS unresolved"} for x in (job.get("subs_dead") or [])]
     scan_ips = sorted(set(str(x) for x in (job.get("scan_ips") or []) if x))
-    open_ips = {str(x.get("ip") or x.get("host") or "") for x in (job.get("open_list") or [])}
-    successful_ips = [{"ip": ip, "open_ports": sorted({int(x.get("port")) for x in (job.get("open_list") or []) if str(x.get("ip") or x.get("host") or "") == ip})} for ip in scan_ips if ip in open_ips]
-    failed_ips = [{"ip": ip, "reason": "No open TCP ports found in selected scan"} for ip in scan_ips if ip not in open_ips]
+    open_by_ip = {}
+    for entry in (job.get("open_list") or []):
+        if not isinstance(entry, dict):
+            continue
+        ip = str(entry.get("ip") or entry.get("host") or "").strip()
+        if not ip:
+            continue
+        try:
+            port = int(entry.get("port"))
+        except (TypeError, ValueError):
+            port = None
+        ports = open_by_ip.setdefault(ip, set())
+        if port is not None and 1 <= port <= 65535:
+            ports.add(port)
+    successful_ips = [{"ip": ip, "open_ports": sorted(open_by_ip[ip])}
+                      for ip in scan_ips if ip in open_by_ip]
+    failed_ips = [{"ip": ip, "reason": "No open TCP ports found in selected scan"}
+                  for ip in scan_ips if ip not in open_by_ip]
     http_hosts = {str(x.get("host") or "") for x in (job.get("results") or [])}
     for item in success_domains:
         item["http_status"] = "responded" if item["domain"] in http_hosts else "not confirmed"
@@ -3883,6 +3898,7 @@ if ('serviceWorker' in navigator) {
 </script>
 <script>
 (function(){
+function initBenScanUI(){
 const translations={
 fr:{
 "الفحص":"Scanner","فحص سريع (PROBE)":"Test rapide (PROBE)","السجل المحفوظ":"Historique enregistré","حول التطبيق":"À propos de l’application",
@@ -3902,10 +3918,13 @@ en:{
 "الفحوصات المحفوظة (SQLite)":"Saved scans (SQLite)","لا توجد فحوصات محفوظة بعد.":"No saved scans yet.","حذف":"Delete","Time":"Time","Mode":"Mode","Target":"Target","Open":"Open","Services":"Services",
 "NETWORK SCANNER":"NETWORK SCANNER","حول التطبيق":"About BenScan","منصة أندرويد لاكتشاف الشبكات وتحليل الأجهزة والخدمات وتشخيص الاتصالات، تجمع أدوات الفحص في واجهة واحدة.":"An Android platform for network discovery, device and service analysis, and connection diagnostics in one interface.","المطوّر:":"Developer:","إصدار التطبيق:":"App version:","محرك الفحص:":"Scan engine:","حقوق النشر:":"Copyright:","اللغات:":"Languages:","العربية، الفرنسية، والوضع المزدوج.":"Arabic, French, and bilingual mode.","للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.":"Use only on networks and devices you own or are authorized to test."
 }};
-const h=document.querySelector('header');if(!h)return;
+const h=document.querySelector('header');if(!h || !document.body)return;
 const c=document.createElement('span');c.style.cssText='margin-inline-start:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap';
 c.innerHTML='<select id="bsLang" aria-label="Language" style="width:auto;padding:5px"><option value="ar">العربية</option><option value="fr">Français</option><option value="en">English</option></select><button id="bsTheme" class="sec" type="button" style="padding:5px 8px">◐</button><span id="bsClock" class="meta"></span>';h.appendChild(c);
-const sel=c.querySelector('#bsLang');sel.value=localStorage.getItem('benscan_lang')||'ar';
+const sel=c.querySelector('#bsLang');
+function storageGet(key){try{return localStorage.getItem(key)}catch(_){return null}}
+function storageSet(key,value){try{localStorage.setItem(key,value)}catch(_){}}
+const savedLang=storageGet('benscan_lang');sel.value=['ar','fr','en'].includes(savedLang)?savedLang:'ar';
 function translateRoot(root){
  const lang=sel.value,dict=translations[lang];if(!dict)return;
  const keys=Object.keys(dict).sort((a,b)=>b.length-a.length);
@@ -3919,26 +3938,28 @@ function translateRoot(root){
  for(const el of els){for(const attr of ['placeholder','title','aria-label']){const v=el.getAttribute(attr);if(v&&dict[v])el.setAttribute(attr,dict[v]);}}
 }
 function apply(){const lang=sel.value;document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';if(lang!=='ar')translateRoot(document.body);}
-sel.onchange=()=>{localStorage.setItem('benscan_lang',sel.value);location.reload()};apply();
+sel.onchange=()=>{storageSet('benscan_lang',sel.value);location.reload()};apply();
 if(sel.value!=='ar'){
  const observer=new MutationObserver(records=>{for(const rec of records){if(rec.type==='childList'){rec.addedNodes.forEach(n=>{if(n.nodeType===Node.ELEMENT_NODE)translateRoot(n);else if(n.nodeType===Node.TEXT_NODE){let v=n.nodeValue;for(const k of Object.keys(translations[sel.value]).sort((a,b)=>b.length-a.length))if(v.includes(k))v=v.split(k).join(translations[sel.value][k]);n.nodeValue=v;}});}else if(rec.type==='characterData'){let v=rec.target.nodeValue;for(const k of Object.keys(translations[sel.value]).sort((a,b)=>b.length-a.length))if(v.includes(k))v=v.split(k).join(translations[sel.value][k]);if(v!==rec.target.nodeValue)rec.target.nodeValue=v;}}});
  observer.observe(document.body,{subtree:true,childList:true,characterData:true});
 }
 const themeBtn=c.querySelector('#bsTheme');
-function setTheme(mode){const light=mode==='light';document.body.classList.toggle('bs-light',light);localStorage.setItem('benscan_theme',light?'light':'dark');themeBtn.textContent=light?'☾':'☀';themeBtn.title=light?'Activer le mode sombre / تفعيل الوضع الداكن':'Activer le mode clair / تفعيل الوضع الفاتح';themeBtn.setAttribute('aria-label',themeBtn.title)}
-setTheme(localStorage.getItem('benscan_theme')==='light'?'light':'dark');
+function setTheme(mode){const light=mode==='light';document.body.classList.toggle('bs-light',light);storageSet('benscan_theme',light?'light':'dark');themeBtn.textContent=light?'☾':'☀';themeBtn.title=light?'Activer le mode sombre / تفعيل الوضع الداكن':'Activer le mode clair / تفعيل الوضع الفاتح';themeBtn.setAttribute('aria-label',themeBtn.title)}
+setTheme(storageGet('benscan_theme')==='light'?'light':'dark');
 themeBtn.onclick=()=>setTheme(document.body.classList.contains('bs-light')?'dark':'light');
 const tick=()=>{const x=c.querySelector('#bsClock');if(x){const locale=sel.value==='fr'?'fr-FR':sel.value==='en'?'en-US':'ar-DZ';x.textContent=new Date().toLocaleString(locale,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})}};tick();setInterval(tick,1000);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initBenScanUI,{once:true});else initBenScanUI();
 })();
 </script><style>
 body.bs-light{--bg:#f1f5f9;--card:#fff;--line:#cbd5e1;--text:#0f172a;--muted:#475569}body.bs-light header{background:#e2e8f0}
-@media(max-width:600px){header{gap:6px;padding:9px}header a{font-size:12px;padding:5px 7px}.card{padding:12px}table{font-size:11px}th,td{padding:6px}.wrap{padding:0 8px}}
+@media(max-width:600px){header{gap:6px;padding:9px}header a{font-size:12px;padding:5px 7px}.card{padding:12px}table{display:block;max-width:100%;overflow-x:auto;white-space:nowrap;font-size:11px}th,td{padding:6px}.wrap{padding:0 8px}}
 </style>
 """
 
 NAV = """
 <header>
-  <strong>BenScan 1.2 TEST</strong>
+  <strong>BenScan 1.3 TEST</strong>
   <a href="/" class="{h}">الفحص</a>
   <a href="/probe" class="{p}">فحص سريع (PROBE)</a>
   <a href="/history" class="{s}">السجل المحفوظ</a>
@@ -3961,7 +3982,7 @@ def index_page():
             f"<span class='meta'>{esc(j['created_at'])}</span></li>" for j in jobs)
     jobs_html = f"<ul>{job_items}</ul>" if jobs else "<p class='meta'>لا توجد فحوصات حالية.</p>"
     return f"""<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>BenScan 1.2 TEST</title>{BASE_HEAD}</head>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>BenScan 1.3 TEST</title>{BASE_HEAD}</head>
 <body>{nav('home')}
 <div class="wrap">
   <div class="card">
@@ -4155,6 +4176,7 @@ function render(d) {
             <a class="btn sec" href="/api/job/${jobId}/export/html">HTML</a>`;
   if (d.lan_rows && d.lan_rows.length) ex += `<a class="btn sec" href="/api/job/${jobId}/export/lan.json">LAN JSON</a>`;
   if (d.ips_ready) ex += `<a class="btn sec" href="/api/job/${jobId}/export/subs_ips.txt">ملف IP (.txt)</a>`;
+  if ((d.successful_domains || []).length || (d.successful_ips || []).length) ex += `<a class="btn sec" href="/api/job/${jobId}/export/results-success.json">JSON النتائج الناجحة</a>`;
   document.getElementById('exports').innerHTML = ex;
 
   // الامتدادات
@@ -4204,7 +4226,7 @@ function render(d) {
     html += '<pre class="out">' + d.open_list.map(o => `${o.host}:${o.port} (${o.tcp_ms} ms)`).map(esc).join('\\n') + '</pre>';
   } else if (d.lan_rows && d.lan_rows.length) {
     html += '';
-  } else {
+  } else if (!html) {
     html = '<p class="meta">لا توجد نتائج بعد.</p>';
   }
   if (d.open_list && d.open_list.length) {
@@ -4750,7 +4772,7 @@ def about():
     <p><strong>اللغات:</strong> العربية، الفرنسية، والوضع المزدوج.</p>
     <hr>
     <p><strong>المطوّر:</strong> بن شوشة عبد المؤمن</p>
-    <p><strong>إصدار التطبيق:</strong> 1.2 TEST</p>
+    <p><strong>إصدار التطبيق:</strong> 1.3 TEST</p>
     <p><strong>محرك الفحص:</strong> 7.5-fr</p>
     <p><strong>حقوق النشر:</strong> © 2026 BenScan</p>
     <p class="meta">للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.</p>
