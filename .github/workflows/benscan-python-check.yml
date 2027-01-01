@@ -3,8 +3,10 @@ on:
   push:
     branches:
       - feature/benscan-1.2-improvements
+      - test/benscan-1.2-python
     paths:
       - 'app/src/main/python/benscan_1_2_test.py'
+      - 'app/src/main/python/benscan_1_2_python_test.py'
       - '.github/workflows/benscan-python-check.yml'
   workflow_dispatch:
 jobs:
@@ -15,5 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Compile test script
-        run: python -m py_compile app/src/main/python/benscan_1_2_test.py
+      - name: Compile both BenScan 1.2 test scripts
+        run: |
+          python -m py_compile app/src/main/python/benscan_1_2_test.py
+          python -m py_compile app/src/main/python/benscan_1_2_python_test.py
