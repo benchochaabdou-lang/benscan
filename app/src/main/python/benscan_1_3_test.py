@@ -3538,10 +3538,10 @@ def _public(job, compact=False):
     data = {k: job.get(k) for k in keys}
     if compact:
         # لا نرسل آلاف الصفوف للمتصفح دفعة واحدة؛ ملفات التصدير تبقى كاملة.
-        limits = {"logs": 120, "subs_works": 100, "subs_dead": 100, "subs_junk": 100,
-                  "open_list": 100, "results": 100, "lan_rows": 100,
-                  "successful_domains": 100, "failed_domains": 100,
-                  "successful_ips": 100, "failed_ips": 100}
+        limits = {"logs": 60, "subs_works": 40, "subs_dead": 40, "subs_junk": 40,
+                  "open_list": 40, "results": 30, "lan_rows": 30,
+                  "successful_domains": 40, "failed_domains": 40,
+                  "successful_ips": 40, "failed_ips": 40}
         data["display_totals"] = {}
         for key, limit in limits.items():
             values = data.get(key) or []
@@ -3549,6 +3549,13 @@ def _public(job, compact=False):
             if len(values) > limit:
                 data[key] = values[:limit]
         data["display_limited"] = any(data["display_totals"][k] > limits[k] for k in limits)
+        # Also cap nested payloads: one result can contain many subresources.
+        for row in data.get("results") or []:
+            if isinstance(row, dict):
+                if isinstance(row.get("subresources"), list):
+                    row["subresources"] = row["subresources"][:3]
+                if isinstance(row.get("redirect_chain"), list):
+                    row["redirect_chain"] = row["redirect_chain"][:5]
     return data
 
 
@@ -4294,18 +4301,11 @@ function render(d) {
     html += '</table>';
   }
   if (d.error) html += `<p><span class="badge err">خطأ</span> ${esc(d.error)}</p>`;
-  if (d.display_limited) {
-    const totals = d.display_totals || {};
-    const note = document.createElement('p');
-    note.className = 'hint';
-    note.textContent = 'لمنع تجمّد الهاتف، عُرضت عيّنة من النتائج فقط (حتى 100 عنصر لكل مجموعة). ملفات التصدير تحتوي على النتائج كاملة.';
-    document.getElementById('res_area').prepend(note);
-  }
   document.getElementById('res_area').innerHTML = html;
   if (d.display_limited) {
     const note = document.createElement('p');
     note.className = 'hint';
-    note.textContent = 'تم تقليل العناصر المعروضة لحماية أداء الهاتف؛ استعمل ملفات التصدير للحصول على القائمة الكاملة.';
+    note.textContent = 'لأداء أفضل على الهاتف، عُرضت عيّنة محدودة (30 نتيجة كحد أقصى، و3 موارد فرعية لكل نتيجة). ملفات التصدير تحتوي على النتائج الكاملة.';
     document.getElementById('res_area').prepend(note);
   }
 
