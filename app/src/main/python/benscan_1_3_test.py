@@ -3528,14 +3528,28 @@ def _build_result_sets(job):
     job["failed_ips"] = failed_ips
 
 
-def _public(job):
-    """نسخة من المهمة بدون الحقول الداخلية (للواجهة والتصدير)."""
+def _public(job, compact=False):
+    """نسخة عامة للمهمة. compact يحدّ حجم بيانات الواجهة فقط؛ التصدير يبقى كاملاً."""
     _build_result_sets(job)
     keys = ("id", "created_at", "mode", "target", "status", "stage", "stages", "stage_timings", "pct", "waiting",
             "decision", "logs", "subs_works", "subs_dead", "subs_junk", "subs_total", "ips_ready",
             "ips_count", "open_list", "results", "lan_rows", "counters", "dns", "error", "ports_spec",
             "source_stats", "features_summary", "successful_domains", "failed_domains", "successful_ips", "failed_ips")
-    return {k: job.get(k) for k in keys}
+    data = {k: job.get(k) for k in keys}
+    if compact:
+        # لا نرسل آلاف الصفوف للمتصفح دفعة واحدة؛ ملفات التصدير تبقى كاملة.
+        limits = {"logs": 120, "subs_works": 100, "subs_dead": 100, "subs_junk": 100,
+                  "open_list": 100, "results": 100, "lan_rows": 100,
+                  "successful_domains": 100, "failed_domains": 100,
+                  "successful_ips": 100, "failed_ips": 100}
+        data["display_totals"] = {}
+        for key, limit in limits.items():
+            values = data.get(key) or []
+            data["display_totals"][key] = len(values)
+            if len(values) > limit:
+                data[key] = values[:limit]
+        data["display_limited"] = any(data["display_totals"][k] > limits[k] for k in limits)
+    return data
 
 
 def run_job(job_id):
@@ -4280,7 +4294,20 @@ function render(d) {
     html += '</table>';
   }
   if (d.error) html += `<p><span class="badge err">خطأ</span> ${esc(d.error)}</p>`;
+  if (d.display_limited) {
+    const totals = d.display_totals || {};
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = 'لمنع تجمّد الهاتف، عُرضت عيّنة من النتائج فقط (حتى 100 عنصر لكل مجموعة). ملفات التصدير تحتوي على النتائج كاملة.';
+    document.getElementById('res_area').prepend(note);
+  }
   document.getElementById('res_area').innerHTML = html;
+  if (d.display_limited) {
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = 'تم تقليل العناصر المعروضة لحماية أداء الهاتف؛ استعمل ملفات التصدير للحصول على القائمة الكاملة.';
+    document.getElementById('res_area').prepend(note);
+  }
 
   document.getElementById('logs').textContent = (d.logs || []).join('\\n');
 }
@@ -4591,7 +4618,7 @@ def api_job(job_id):
                     "error", "ports_spec", "source_stats", "features_summary")
             data = {k: job.get(k) for k in keys}
         else:
-            data = _public(job)
+            data = _public(job, compact=True)
     return jsonify(data)
 
 
