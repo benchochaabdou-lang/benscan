@@ -3490,12 +3490,37 @@ def device_names(ips):
 
 
 # ===================== مهمة الفحص (في الخلفية) =====================
+def _build_result_sets(job):
+    """Separate resolved domains from IP scan targets without mixing their exports."""
+    works = job.get("subs_works") or []
+    success_domains = []
+    for item in works:
+        parts = str(item).split()
+        host = parts[0] if parts else ""
+        ip = parts[1] if len(parts) > 1 else ""
+        if host:
+            success_domains.append({"domain": host, "ip": ip, "dns_status": "resolved"})
+    failed_domains = [{"domain": str(x), "reason": "DNS unresolved"} for x in (job.get("subs_dead") or [])]
+    scan_ips = sorted(set(str(x) for x in (job.get("scan_ips") or []) if x))
+    open_ips = {str(x.get("ip") or x.get("host") or "") for x in (job.get("open_list") or [])}
+    successful_ips = [{"ip": ip, "open_ports": sorted({int(x.get("port")) for x in (job.get("open_list") or []) if str(x.get("ip") or x.get("host") or "") == ip})} for ip in scan_ips if ip in open_ips]
+    failed_ips = [{"ip": ip, "reason": "No open TCP ports found in selected scan"} for ip in scan_ips if ip not in open_ips]
+    http_hosts = {str(x.get("host") or "") for x in (job.get("results") or [])}
+    for item in success_domains:
+        item["http_status"] = "responded" if item["domain"] in http_hosts else "not confirmed"
+    job["successful_domains"] = success_domains
+    job["failed_domains"] = failed_domains
+    job["successful_ips"] = successful_ips
+    job["failed_ips"] = failed_ips
+
+
 def _public(job):
     """نسخة من المهمة بدون الحقول الداخلية (للواجهة والتصدير)."""
+    _build_result_sets(job)
     keys = ("id", "created_at", "mode", "target", "status", "stage", "stages", "stage_timings", "pct", "waiting",
             "decision", "logs", "subs_works", "subs_dead", "subs_junk", "subs_total", "ips_ready",
             "ips_count", "open_list", "results", "lan_rows", "counters", "dns", "error", "ports_spec",
-            "source_stats", "features_summary")
+            "source_stats", "features_summary", "successful_domains", "failed_domains", "successful_ips", "failed_ips")
     return {k: job.get(k) for k in keys}
 
 
@@ -3705,6 +3730,8 @@ def run_job(job_id):
             ips_all = [r[0]]
             dom = "" if bs.is_ip(target) else target
 
+        with JOBS_LOCK:
+            job["scan_ips"] = list(ips_all)
         stage("فحص المنافذ", 0)
         om, cnt, allr = bs.phase1_tcp_sweep(
             tg, ports, tout, wk, rt, collect_all=True,
@@ -4144,8 +4171,28 @@ function render(d) {
     document.getElementById('subs').innerHTML = s;
   }
 
-  // النتائج
+  // فصل النتائج الناجحة والفاشلة مع إبقاء النطاقات والـIP في جداول مستقلة
   let html = '';
+  const tableRows = (rows, cols) => rows.length
+    ? '<table><tr>' + cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr>' +
+      rows.map(r => '<tr>' + cols.map(c => '<td>' + esc(c[1](r) || '-') + '</td>').join('') + '</tr>').join('') + '</table>'
+    : '<p class="meta">لا توجد عناصر في هذه الفئة.</p>';
+  if ((d.successful_domains || []).length || (d.failed_domains || []).length) {
+    html += '<h4>النطاقات الناجحة — DNS</h4>' +
+      tableRows(d.successful_domains || [], [['النطاق', r => r.domain], ['IP', r => r.ip], ['HTTP/HTTPS', r => r.http_status]]) +
+      '<a class="btn sec" href="/api/job/' + jobId + '/export/successful_domains.txt">حفظ النطاقات الناجحة</a> ';
+    html += '<h4>النطاقات الفاشلة — DNS</h4>' +
+      tableRows(d.failed_domains || [], [['النطاق', r => r.domain], ['السبب', r => r.reason]]) +
+      '<a class="btn sec" href="/api/job/' + jobId + '/export/failed_domains.txt">حفظ النطاقات الفاشلة</a>';
+  }
+  if ((d.successful_ips || []).length || (d.failed_ips || []).length) {
+    html += '<h4>عناوين IP الناجحة — بها منفذ TCP مفتوح</h4>' +
+      tableRows(d.successful_ips || [], [['IP', r => r.ip], ['المنافذ المفتوحة', r => (r.open_ports || []).join(', ')]]) +
+      '<a class="btn sec" href="/api/job/' + jobId + '/export/successful_ips.txt">حفظ IP الناجحة</a> ';
+    html += '<h4>عناوين IP دون منافذ مفتوحة في الفحص المحدد</h4>' +
+      tableRows(d.failed_ips || [], [['IP', r => r.ip], ['السبب', r => r.reason]]) +
+      '<a class="btn sec" href="/api/job/' + jobId + '/export/failed_ips.txt">حفظ IP الفاشلة</a>';
+  }
   if (d.results && d.results.length) {
     html += '<table><tr><th>Host</th><th>Port</th><th>Class</th><th>Code</th><th>Server</th><th>Tech/CDN</th><th>Title</th></tr>';
     for (const x of d.results) {
@@ -4448,7 +4495,8 @@ def start_scan():
         "stage_timings": [], "source_stats": [],
         "features_summary": {"methods": methods, **params["features"]},
         "ips_ready": False, "ips_count": 0, "ips_text": "",
-        "open_list": [], "results": [], "lan_rows": [], "counters": {},
+        "open_list": [], "results": [], "lan_rows": [], "counters": {}, "scan_ips": [],
+        "successful_domains": [], "failed_domains": [], "successful_ips": [], "failed_ips": [],
         "dns": None, "error": None,
         "params": params, "event": threading.Event(), "action": None,
     }
@@ -4511,6 +4559,21 @@ def export_job(job_id, fmt):
     if fmt == "subs_ips.txt":
         return Response(job.get("ips_text") or "", mimetype="text/plain",
                         headers={"Content-Disposition": f"attachment; filename={esc(job['target'])}.subs_ips.txt"})
+    text_exports = {
+        "successful_domains.txt": ("successful_domains", lambda x: x.get("domain", "")),
+        "failed_domains.txt": ("failed_domains", lambda x: x.get("domain", "")),
+        "successful_ips.txt": ("successful_ips", lambda x: x.get("ip", "")),
+        "failed_ips.txt": ("failed_ips", lambda x: x.get("ip", "")),
+    }
+    if fmt in text_exports:
+        key, value_fn = text_exports[fmt]
+        lines = [value_fn(x) for x in (data.get(key) or []) if value_fn(x)]
+        return Response("\\n".join(lines) + ("\\n" if lines else ""), mimetype="text/plain",
+                        headers={"Content-Disposition": f"attachment; filename=benscan_{job_id}_{fmt}"})
+    if fmt == "results-success.json":
+        payload = {"successful_domains": data.get("successful_domains") or [], "successful_ips": data.get("successful_ips") or []}
+        return Response(json.dumps(payload, ensure_ascii=False, indent=2), mimetype="application/json",
+                        headers={"Content-Disposition": f"attachment; filename=benscan_{job_id}_successful.json"})
     if fmt == "html":
         rows = data.get("open_list") or []
         body = "".join(f"<tr><td>{esc(x.get('host'))}</td><td>{esc(x.get('ip'))}</td><td>{esc(x.get('port'))}</td><td>{esc(x.get('tcp_ms'))}</td></tr>" for x in rows)
