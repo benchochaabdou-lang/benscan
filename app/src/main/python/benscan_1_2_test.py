@@ -3712,9 +3712,19 @@ def run_job(job_id):
         counters = {k: v for k, v in cnt.items() if k != "responded_ips"}
         open_list = [{"host": h, "ip": m.get("ip", h), "port": p, "tcp_ms": m.get("tcp_ms")}
                      for (h, p), m in sorted(om.items())]
+        # Normalize KPI values from the actual scan collections before publishing them.
+        # This prevents the UI from showing zero when the open-port list contains entries.
+        counters["open"] = len(open_list)
+        counters["closed"] = int(cnt.get("closed", 0) or 0)
+        counters["filtered"] = int(cnt.get("filtered", 0) or 0)
+        counters["error"] = int(cnt.get("error", 0) or 0)
+        counters["tested"] = sum(counters[k] for k in ("open", "closed", "filtered", "error"))
+        counters["responded_ip_count"] = len(cnt.get("responded_ips", []) or [])
         with JOBS_LOCK:
             job["counters"] = counters
             job["open_list"] = open_list
+            job["open_count"] = len(open_list)
+            job["tested_count"] = counters["tested"]
         log(f"المنافذ: مفتوح={cnt.get('open', 0)} مغلق={cnt.get('closed', 0)} مفلتر={cnt.get('filtered', 0)}")
 
         if cidr:
