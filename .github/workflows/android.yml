@@ -42,6 +42,11 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Check Python syntax and navigation templates
+        run: |
+          python -m py_compile app/src/main/python/benscan_app.py app/src/main/python/server.py tools/check_templates.py
+          python tools/check_templates.py
+
       - name: Build BenScan APK
         run: gradle assembleDebug
 
