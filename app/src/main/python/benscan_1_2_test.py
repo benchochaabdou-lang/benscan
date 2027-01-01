@@ -3843,7 +3843,7 @@ if ('serviceWorker' in navigator) {
 </script>
 <script>
 (function(){
-const translations={fr:{"الفحص":"Scanner","فحص سريع (PROBE)":"Test rapide","السجل المحفوظ":"Historique","حول التطبيق":"À propos","بدء فحص جديد":"Nouveau scan","وضع الفحص":"Mode de scan","الهدف":"Cible","الامتدادات":"Sous-domaines","النتائج":"Résultats","السجل المباشر":"Journal","يخدم":"Résolu","لم يُحلّ":"Non résolu","ما يخدمش":"Non résolu","ابدأ الفحص":"Démarrer","متابعة":"Continuer","وقف":"Arrêter","خروج":"Quitter","حذف":"Supprimer","المجموع":"Total"},en:{"الفحص":"Scan","فحص سريع (PROBE)":"Quick probe","السجل المحفوظ":"History","حول التطبيق":"About","بدء فحص جديد":"New scan","وضع الفحص":"Scan mode","الهدف":"Target","الامتدادات":"Subdomains","النتائج":"Results","السجل المباشر":"Live log","يخدم":"Resolved","لم يُحلّ":"Unresolved","ما يخدمش":"Unresolved","ابدأ الفحص":"Start scan","متابعة":"Continue","وقف":"Stop","خروج":"Exit","حذف":"Delete","المجموع":"Total"}};
+const translations={fr:{"الفحص":"Scanner","فحص سريع (PROBE)":"Test rapide","السجل المحفوظ":"Historique","حول التطبيق":"À propos","بدء فحص جديد":"Nouveau scan","وضع الفحص":"Mode de scan","الهدف":"Cible","الامتدادات":"Sous-domaines","النتائج":"Résultats","السجل المباشر":"Journal","يخدم":"Résolu","لم يُحلّ":"Non résolu","ما يخدمش":"Non résolu","ابدأ الفحص":"Démarrer","متابعة":"Continuer","وقف":"Arrêter","خروج":"Quitter","حذف":"Supprimer","المجموع":"Total","إعدادات الفحص":"Paramètres du scan","الملف الشخصي":"Profil","المدة":"Durée","الخيارات":"Options","المنافذ المفتوحة":"Ports ouverts","بلا HTTP":"Sans HTTP","المصادر العامة":"Sources publiques","تجربة كلمات شائعة":"Test de mots courants","فحص DNS المبدئي":"Pré-vérification DNS","فحص المنافذ":"Scan des ports","فحص HTTP/TLS":"Scan HTTP/TLS","السجل المحفوظ":"Historique enregistré","ملف IP محفوظ":"Fichier IP enregistré","حفظ السجل":"Enregistrer l'historique","فحص سريع":"Test rapide","حول التطبيق":"À propos"},en:{"الفحص":"Scan","فحص سريع (PROBE)":"Quick probe","السجل المحفوظ":"History","حول التطبيق":"About","بدء فحص جديد":"New scan","وضع الفحص":"Scan mode","الهدف":"Target","الامتدادات":"Subdomains","النتائج":"Results","السجل المباشر":"Live log","يخدم":"Resolved","لم يُحلّ":"Unresolved","ما يخدمش":"Unresolved","ابدأ الفحص":"Start scan","متابعة":"Continue","وقف":"Stop","خروج":"Exit","حذف":"Delete","المجموع":"Total","إعدادات الفحص":"Scan settings","الملف الشخصي":"Profile","المدة":"Duration","الخيارات":"Options","المنافذ المفتوحة":"Open ports","بلا HTTP":"No HTTP","المصادر العامة":"Public sources","تجربة كلمات شائعة":"Common word discovery","فحص DNS المبدئي":"DNS preflight","فحص المنافذ":"Port scan","فحص HTTP/TLS":"HTTP/TLS scan","السجل المحفوظ":"Saved history","ملف IP محفوظ":"Saved IP file","حفظ السجل":"Save history","فحص سريع":"Quick probe","حول التطبيق":"About"}};
 const h=document.querySelector('header');if(!h)return;
 const c=document.createElement('span');c.style.cssText='margin-inline-start:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap';
 c.innerHTML='<select id="bsLang" style="width:auto;padding:5px"><option value="ar">العربية</option><option value="fr">Français</option><option value="en">English</option></select><button id="bsTheme" class="sec" type="button" style="padding:5px 8px">◐</button><span id="bsClock" class="meta"></span>';h.appendChild(c);
@@ -3856,12 +3856,13 @@ const tick=()=>{const x=c.querySelector('#bsClock');if(x)x.textContent=new Date(
 })();
 </script><style>
 body.bs-light{--bg:#f1f5f9;--card:#fff;--line:#cbd5e1;--text:#0f172a;--muted:#475569}body.bs-light header{background:#e2e8f0}
+@media(max-width:600px){header{gap:6px;padding:9px}header a{font-size:12px;padding:5px 7px}.card{padding:12px}table{font-size:11px}th,td{padding:6px}.wrap{padding:0 8px}}
 </style>
 """
 
 NAV = """
 <header>
-  <strong>BenScan 1.0</strong>
+  <strong>BenScan 1.2 TEST</strong>
   <a href="/" class="{h}">الفحص</a>
   <a href="/probe" class="{p}">فحص سريع (PROBE)</a>
   <a href="/history" class="{s}">السجل المحفوظ</a>
@@ -3884,7 +3885,7 @@ def index_page():
             f"<span class='meta'>{esc(j['created_at'])}</span></li>" for j in jobs)
     jobs_html = f"<ul>{job_items}</ul>" if jobs else "<p class='meta'>لا توجد فحوصات حالية.</p>"
     return f"""<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>BenScan 1.0</title>{BASE_HEAD}</head>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>BenScan 1.2 TEST</title>{BASE_HEAD}</head>
 <body>{nav('home')}
 <div class="wrap">
   <div class="card">
@@ -4081,7 +4082,7 @@ function render(d) {
   document.getElementById('exports').innerHTML = ex;
 
   // الامتدادات
-  if (d.mode === 'domain' && (d.subs_total || (d.subs_works || []).length || (d.subs_dead || []).length || (d.subs_junk || []).length)) {
+  if (d.mode === 'domain' && (d.subs_total || (d.subs_works || []).length || (d.subs_dead || []).length || (d.subs_junk || []).length || (d.source_stats || []).length)) {
     document.getElementById('subs_card').style.display = '';
     let s = `<p class="meta">المجموع: ${d.subs_total ?? 0}</p>`;
     s += `<details open><summary>تم حلّه (${(d.subs_works || []).length})</summary><div class="linklist">${list(d.subs_works)}</div></details>`;
@@ -4630,7 +4631,7 @@ def about():
     <p><strong>اللغات:</strong> العربية، الفرنسية، والوضع المزدوج.</p>
     <hr>
     <p><strong>المطوّر:</strong> بن شوشة عبد المؤمن</p>
-    <p><strong>إصدار التطبيق:</strong> 1.0</p>
+    <p><strong>إصدار التطبيق:</strong> 1.2 TEST</p>
     <p><strong>محرك الفحص:</strong> 7.5-fr</p>
     <p><strong>حقوق النشر:</strong> © 2026 BenScan</p>
     <p class="meta">للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.</p>
