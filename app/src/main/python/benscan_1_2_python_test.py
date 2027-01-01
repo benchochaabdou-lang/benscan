@@ -3602,15 +3602,24 @@ def run_job(job_id):
                 words = list(bs.DEFAULT_WORDS)
                 stage("تجربة كلمات شائعة", 0)
                 wc = bs.wildcard_check(dom)
-                for i, w in enumerate(words, 1):
-                    setpct(round(i * 100 / len(words), 1))
-                    h = f"{w}.{dom}"
-                    ips = bs.resolve(h)
-                    if not ips:
-                        continue
-                    if wc["has_wc"] and not wc["rotating"] and set(ips) <= wc["ips"]:
-                        continue
-                    if h not in subs:
+                # Resolve common names concurrently; keep the same wordlist and wildcard filtering.
+                # A bounded pool avoids the long serial DNS wait observed in the mobile test.
+                with ThreadPoolExecutor(max_workers=min(24, max(4, len(words)))) as word_pool:
+                    futures = {word_pool.submit(bs.resolve, f"{w}.{dom}"): w for w in words}
+                    completed = 0
+                    for future in as_completed(futures):
+                        w = futures[future]
+                        completed += 1
+                        setpct(round(completed * 100 / max(len(words), 1), 1))
+                        h = f"{w}.{dom}"
+                        try:
+                            ips = future.result()
+                        except Exception:
+                            ips = ()
+                        if not ips:
+                            continue
+                        if wc["has_wc"] and not wc["rotating"] and set(ips) <= wc["ips"]:
+                            continue
                         subs.add(h)
             if P["ip_file"]:
                 stage("تحميل ملف IP")
@@ -3838,6 +3847,14 @@ details { background:#0f172a; border:1px solid var(--line); border-radius:8px; p
 summary { cursor:pointer; font-weight:600; }
 .ltr { direction:ltr; text-align:left; unicode-bidi:isolate; }
 .linklist { direction:ltr; text-align:left; font-size:12px; line-height:1.8; max-height:260px; overflow:auto; }
+body.bs-light { --bg:#f1f5f9; --card:#ffffff; --line:#cbd5e1; --text:#0f172a; --muted:#475569; --accent:#0284c7; color:var(--text); background:var(--bg); }
+body.bs-light header { background:#e2e8f0; }
+body.bs-light header a { color:#334155; }
+body.bs-light input[type=text], body.bs-light input[type=number], body.bs-light select { background:#fff; color:#0f172a; border-color:#94a3b8; }
+body.bs-light .kpi, body.bs-light .stage-panel, body.bs-light details, body.bs-light pre.out { background:#f8fafc; color:#0f172a; }
+body.bs-light .tab-btn { background:#e2e8f0; color:#334155; }
+body.bs-light .tab-btn.active { background:#fff; }
+body.bs-light .card { box-shadow:0 1px 2px rgba(15,23,42,.06); }
 """
 
 BASE_HEAD = """
@@ -3853,6 +3870,7 @@ if ('serviceWorker' in navigator) {
 </script>
 <script>
 (function(){
+function init(){
 const translations={
 fr:{
 "الفحص":"Scanner","فحص سريع (PROBE)":"Test rapide (PROBE)","السجل المحفوظ":"Historique enregistré","حول التطبيق":"À propos de l’application",
@@ -3897,6 +3915,8 @@ if(sel.value!=='ar'){
 if(localStorage.getItem('benscan_theme')==='light')document.body.classList.add('bs-light');
 c.querySelector('#bsTheme').onclick=()=>{document.body.classList.toggle('bs-light');localStorage.setItem('benscan_theme',document.body.classList.contains('bs-light')?'light':'dark')};
 const tick=()=>{const x=c.querySelector('#bsClock');if(x)x.textContent=new Date().toLocaleString(sel.value==='fr'?'fr-FR':sel.value==='en'?'en-US':'ar-DZ')};tick();setInterval(tick,1000);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script><style>
 body.bs-light{--bg:#f1f5f9;--card:#fff;--line:#cbd5e1;--text:#0f172a;--muted:#475569}body.bs-light header{background:#e2e8f0}
