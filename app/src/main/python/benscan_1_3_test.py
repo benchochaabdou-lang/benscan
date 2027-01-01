@@ -4608,8 +4608,8 @@ def job_next(job_id):
 
 @app.route("/api/job/<job_id>")
 def api_job(job_id):
-    # أثناء الفحص نرسل بيانات التقدم الخفيفة فقط؛ الجداول الكبيرة تُرسل مرة
-    # واحدة بعد انتهاء المهمة لتجنب تجميد المتصفح عند كل تحديث.
+    # Never build/copy the full result payload while holding JOBS_LOCK.
+    # Result preparation can be expensive and must not block scan progress updates.
     with JOBS_LOCK:
         job = JOBS.get(job_id)
         if not job:
@@ -4621,8 +4621,19 @@ def api_job(job_id):
                     "logs", "subs_total", "ips_ready", "ips_count", "counters",
                     "error", "ports_spec", "source_stats", "features_summary")
             data = {k: job.get(k) for k in keys}
+            # Mutable progress collections are copied while protected by the lock.
+            for key in ("stages", "stage_timings", "logs", "source_stats"):
+                if isinstance(data.get(key), list):
+                    data[key] = list(data[key])
+            if isinstance(data.get("counters"), dict):
+                data["counters"] = dict(data["counters"])
         else:
-            data = _public(job, compact=True)
+            # The worker has marked the job terminal. Take a shallow snapshot and
+            # do all expensive result-set construction/compaction after unlocking.
+            snapshot = dict(job)
+            data = None
+    if data is None:
+        data = _public(snapshot, compact=True)
     return jsonify(data)
 
 
