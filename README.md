@@ -1,7 +1,7 @@
 # BenScan — Advanced Network Discovery & Diagnostic Platform
 
 <p align="center">
-  <img src="assets/benscan-banner.svg" alt="BenScan technical banner" width="100%">
+  <img src="assets/benscan-banner.svg" alt="BenScan technical banner" width="100%">\n  <br>\n  <img src="assets/benscan-features.svg" alt="BenScan features overview: PROBE SMART, network discovery, ports and services, analysis and reports" width="100%">
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
   <img alt="Python" src="https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white">
   <img alt="Flask" src="https://img.shields.io/badge/Backend-Flask-000000?logo=flask&logoColor=white">
   <img alt="Languages" src="https://img.shields.io/badge/Languages-Arabic%20%7C%20French-0EA5E9">
-  <img alt="Version" src="https://img.shields.io/badge/App%20Version-1.0-0891B2">
+  <img alt="Version" src="https://img.shields.io/badge/App%20Version-1.1-0891B2">
 </p>
 
 ## 🇩🇿 نبذة عن BenScan
@@ -100,7 +100,7 @@
 - `app/src/main/python/server.py` — تشغيل خادم Flask المحلي على `127.0.0.1`.
 - `app/src/main/java/com/benscan/app/MainActivity.kt` — تشغيل Python وفتح الواجهة داخل WebView.
 - `app/src/main/AndroidManifest.xml` — إعدادات تطبيق Android.
-- `assets/benscan-banner.svg` — الصورة التقنية التعريفية للمشروع.
+- `assets/benscan-banner.svg` — الصورة التقنية التعريفية للمشروع.\n- `assets/benscan-features.svg` — صورة توضح أبرز مميزات BenScan.
 
 ## حقوق النشر والترخيص
 
@@ -117,7 +117,7 @@ BenScan مخصص للشبكات والأجهزة والأنظمة التي تم�
 ## معلومات المشروع
 
 - **اسم التطبيق:** BenScan
-- **إصدار تطبيق Android:** 1.0
+- **إصدار تطبيق Android:** 1.1
 - **المطوّر:** بن شوشة عبد المؤمن
 - **المنصة:** Android
 - **اللغات:** العربية، الفرنسية، والعربية + الفرنسية
