@@ -1497,7 +1497,8 @@ def probe_port_full(host, ips, port, timeout, domain, methods=("GET",), features
         try:
             connected_sock = socket.create_connection((ip, port), timeout=min(timeout, 3.5))
         except Exception: return None
-    if not is_http_like and not is_tls_port:        cls_srv, banner = grab_banner(connected_sock, port, timeout=1.5)
+    if not is_http_like and not is_tls_port:
+        cls_srv, banner = grab_banner(connected_sock, port, timeout=1.5)
         try: connected_sock.close()
         except Exception: pass
         if not banner or banner == "no-banner":
