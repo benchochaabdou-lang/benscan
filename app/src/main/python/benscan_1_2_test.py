@@ -4568,7 +4568,7 @@ def export_job(job_id, fmt):
     if fmt in text_exports:
         key, value_fn = text_exports[fmt]
         lines = [value_fn(x) for x in (data.get(key) or []) if value_fn(x)]
-        return Response("\\n".join(lines) + ("\\n" if lines else ""), mimetype="text/plain",
+        return Response("\n".join(lines) + ("\n" if lines else ""), mimetype="text/plain",
                         headers={"Content-Disposition": f"attachment; filename=benscan_{job_id}_{fmt}"})
     if fmt == "results-success.json":
         payload = {"successful_domains": data.get("successful_domains") or [], "successful_ips": data.get("successful_ips") or []}
