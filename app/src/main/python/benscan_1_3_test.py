@@ -1497,8 +1497,7 @@ def probe_port_full(host, ips, port, timeout, domain, methods=("GET",), features
         try:
             connected_sock = socket.create_connection((ip, port), timeout=min(timeout, 3.5))
         except Exception: return None
-    if not is_http_like and not is_tls_port:
-        cls_srv, banner = grab_banner(connected_sock, port, timeout=1.5)
+    if not is_http_like and not is_tls_port:        cls_srv, banner = grab_banner(connected_sock, port, timeout=1.5)
         try: connected_sock.close()
         except Exception: pass
         if not banner or banner == "no-banner":
@@ -2997,8 +2996,7 @@ def run_cidr_flow(args, features):
     host_ips = {ip: [ip] for ip in alive}
     print(f"\n[*] Phase 1: TCP state sweep لـ {len(alive)} جهاز على {len(ports)} منفذ ...", flush=True)
     t_p1 = time.monotonic()
-    open_map, counters, all_results = phase1_tcp_sweep(
-        targets_ips, ports, args.timeout or 1.0, args.workers or 64, 1, collect_all=True    )
+    open_map, counters, all_results = phase1_tcp_sweep(        targets_ips, ports, args.timeout or 1.0, args.workers or 64, 1, collect_all=True    )
     print(f"[*] انتهت في {int(time.monotonic()-t_p1)}ث | open={counters['open']} closed={counters['closed']} filtered={counters['filtered']}")
     # كشف الـ catch-all على مستوى الجهاز (مثل وضع المنافذ): نتائج 'مفتوح' عليهم غير موثوقة
     suspect = detect_port_catchall(targets_ips, args.timeout or 1.0, args.workers or 64)
@@ -3745,6 +3743,26 @@ def run_job(job_id):
             ips_all = [r[0]]
             dom = "" if bs.is_ip(target) else target
 
+        # Apply optional diagnostics consistently to single/domain/CIDR targets.
+        if feats.get("dns") and not P["offline"] and mode != "domain" and not bs.is_ip(target):
+            stage("تشخيص DNS")
+            try:
+                with JOBS_LOCK:
+                    job["dns"] = bs.dns_diag(target)
+            except Exception as e:
+                log(f"تعذر تشخيص DNS: {e}")
+        if feats.get("whois"):
+            stage("WHOIS / ASN")
+            for ip_w in list(dict.fromkeys(ips_all))[:10]:
+                try:
+                    w = bs.whois_lookup(ip_w, timeout=min(tout + 2, 8))
+                    if w:
+                        whois_map[ip_w] = w
+                except Exception as e:
+                    log(f"WHOIS {ip_w}: {e}")
+            with JOBS_LOCK:
+                job["whois_map"] = whois_map
+
         with JOBS_LOCK:
             job["scan_ips"] = list(ips_all)
         stage("فحص المنافذ", 0)
@@ -4221,6 +4239,12 @@ function render(d) {
     for (const x of d.results) {
       html += `<tr><td>${esc(x.host)}</td><td>${esc(x.port)}</td><td>${esc(x.class || '')}</td><td>${esc(x.status_code || '-')}</td>
                <td>${esc(x.server || '-')}</td><td>${esc((x.cdn || '') + ' ' + (x.tech || ''))}</td><td>${esc(x.title || '')}</td></tr>`;
+      if (x.redirect_chain && x.redirect_chain.length) {
+        html += `<tr><td colspan="7"><strong>سلسلة التحويل:</strong> ${esc(x.redirect_chain.join(' → '))} <strong>الوجهة النهائية:</strong> ${esc(x.final_url || '-')} <strong>الحالة:</strong> ${esc(x.final_status || '-')}</td></tr>`;
+      }
+      if (x.subresources && x.subresources.length) {
+        html += `<tr><td colspan="7"><strong>الموارد الفرعية:</strong> ${x.subresources.map(q => esc(q.url || q.host || '') + ' [' + esc(q.status || q.error || '-') + ']').join(' | ')}</td></tr>`;
+      }
     }
     html += '</table>';
   } else if (d.open_list && d.open_list.length) {
@@ -4497,8 +4521,7 @@ def start_scan():
         "methods": methods,
         "features": {"follow": bool(f.get("follow")), "tech": bool(f.get("tech")),
                      "whois": bool(f.get("whois")), "ping": bool(f.get("ping")),
-                     "dns": bool(f.get("dns")), "subresources": bool(f.get("sub")),
-                     "subresources_allhosts": bool(f.get("sub_all"))},
+                     "dns": bool(f.get("dns")), "subresources": bool(f.get("sub")),                     "subresources_allhosts": bool(f.get("sub_all"))},
         "keep": bool(f.get("keep")),        "offline": bool(f.get("offline")),
         "resolve_save": bool(f.get("resolve_save")),
         "resolve_only": bool(f.get("resolve_only")),
