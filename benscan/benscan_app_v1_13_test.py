@@ -2,8 +2,8 @@
 # شغّله: python benscan_app.py  ثم افتح http://<IP>:5000
 
 #!/usr/bin/env python3
-# BenScan 1.13 TEST — standalone Python preview (based on current 7.5 engine)
-# benScan 7.5 — Full Featured: CIDR + WHOIS + ICMP + Tech + Resume + Ports/Words Files + Quick Probe Window
+# BenScan 1.13 — standalone release
+# BenScan 1.13 — Full Featured: CIDR + WHOIS + ICMP + Tech + Resume + Ports/Words Files + Quick Probe Window
 import argparse, csv, errno, gzip, hashlib, ipaddress, json, os, random, re, socket, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -37,9 +37,8 @@ SOCKS_PORTS = {1080, 1081, 9050}
 STRICT_TLS_PORTS = {465, 993, 995, 853}
 SUPPORTED_METHODS = ("GET","HEAD","OPTIONS","POST","PUT","DELETE","PATCH","TRACE")
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-VERSION = "benScan 7.5-fr"
-VERSION_SHORT = "v7.5-fr"
-APP_VERSION = "1.13 TEST"   # إصدار التطبيق الوحيد: يُستعمل في العنوان والصفحة والـ About
+APP_VERSION = "1.13"  # مصدر الإصدار الوحيد للتطبيق والواجهة والمحرك
+VERSION = f"BenScan {APP_VERSION}"
 PHONE_MAX_WORKERS = 48     # سقف العمال على الهاتف (Wi-Fi/LAN)
 
 # ===================== i18n (FR / AR / FR+AR) =====================
@@ -4073,7 +4072,7 @@ table{max-width:100%;}table th,table td{vertical-align:top;}@media(max-width:600
 
 NAV = """
 <header>
-  <strong>BenScan 1.13 TEST</strong>
+  <strong>{VERSION}</strong>
   <a href="/" class="{h}">الفحص</a>
   <a href="/probe" class="{p}">فحص سريع (PROBE)</a>
   <a href="/history" class="{s}">السجل المحفوظ</a>
@@ -4956,7 +4955,7 @@ def about():
     <hr>
     <p><strong>المطوّر:</strong> بن شوشة عبد المؤمن</p>
     <p><strong>إصدار التطبيق:</strong> {APP_VERSION}</p>
-    <p><strong>محرك الفحص:</strong> 7.5-fr</p>
+    <p><strong>محرك الفحص:</strong> {VERSION}</p>
     <p><strong>حقوق النشر:</strong> © 2026 BenScan</p>
     <p class="meta">للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.</p>
   </div>
