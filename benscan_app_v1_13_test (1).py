@@ -2,8 +2,8 @@
 # شغّله: python benscan_app.py  ثم افتح http://<IP>:5000
 
 #!/usr/bin/env python3
-# BenScan 1.13 — نسخة مستقلة (standalone)، المحرك 7.5-fr
-# المحرك: 7.5-fr — CIDR + WHOIS + ICMP + Tech + Resume + Ports/Words Files + Quick Probe Window
+# BenScan 1.13 — نسخة مستقلة (standalone)
+# المحرك: CIDR + WHOIS + ICMP + Tech + Resume + Ports/Words Files + Quick Probe Window
 import argparse, csv, errno, gzip, hashlib, ipaddress, json, os, random, re, socket, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -37,7 +37,8 @@ SOCKS_PORTS = {1080, 1081, 9050}
 STRICT_TLS_PORTS = {465, 993, 995, 853}
 SUPPORTED_METHODS = ("GET","HEAD","OPTIONS","POST","PUT","DELETE","PATCH","TRACE")
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-APP_VERSION = "1.13"                   # المصدر الوحيد لرقم الإصدار
+APP_VERSION = "1.13"                   # المصدر الوحيد لإصدار التطبيق
+ENGINE_VERSION = "7.5-fr"               # المصدر الوحيد لإصدار محرك الفحص
 VERSION = f"BenScan {APP_VERSION}"     # الاسم الظاهر في الواجهة والطرفية
 PHONE_MAX_WORKERS = 48     # سقف العمال على الهاتف (Wi-Fi/LAN)
 
@@ -4955,7 +4956,7 @@ def about():
     <hr>
     <p><strong>المطوّر:</strong> بن شوشة عبد المؤمن</p>
     <p><strong>إصدار التطبيق:</strong> {APP_VERSION}</p>
-    <p><strong>محرك الفحص:</strong> 7.5-fr</p>
+    <p><strong>محرك الفحص:</strong> {ENGINE_VERSION}</p>
     <p><strong>حقوق النشر:</strong> © 2026 BenScan</p>
     <p class="meta">للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.</p>
   </div>
