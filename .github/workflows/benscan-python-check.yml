@@ -7,6 +7,7 @@ on:
     paths:
       - 'app/src/main/python/benscan_1_2_test.py'
       - 'app/src/main/python/benscan_1_3_test.py'
+      - 'benscan/benscan_app_v1_12_test.py'
       - '.github/workflows/benscan-python-check.yml'
   workflow_dispatch:
 jobs:
@@ -18,4 +19,4 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile test script
-        run: python -m py_compile app/src/main/python/benscan_1_2_test.py app/src/main/python/benscan_1_3_test.py
+        run: python -m py_compile app/src/main/python/benscan_1_2_test.py app/src/main/python/benscan_1_3_test.py benscan/benscan_app_v1_12_test.py
