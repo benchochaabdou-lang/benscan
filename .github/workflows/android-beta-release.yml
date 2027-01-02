@@ -1,6 +1,8 @@
 name: BenScan Signed Beta APK
 
 on:
+  push:
+    branches: [android/1.13-test]
   workflow_dispatch:
 
 permissions:
