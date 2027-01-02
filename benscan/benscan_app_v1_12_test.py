@@ -4974,7 +4974,7 @@ def parse_target_lines(text):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        parts = [p.strip().strip("\\"'") for p in re.split(r"[\\s,;]+", line) if p.strip()]
+        parts = [p.strip().strip("\\"'") for p in re.split(r"[\s,;]+", line) if p.strip()]
         line_bad = []
         for token in parts:
             if token.isdigit():
