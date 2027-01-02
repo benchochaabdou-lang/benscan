@@ -2,7 +2,8 @@
 # شغّله: python benscan_app.py  ثم افتح http://<IP>:5000
 
 #!/usr/bin/env python3
-# benScan 7.5 — Full Featured: CIDR + WHOIS + ICMP + Tech + Resume + Ports/Words Files + Quick Probe Window
+# BenScan 1.13 — نسخة مستقلة (standalone)
+# المحرك: CIDR + WHOIS + ICMP + Tech + Resume + Ports/Words Files + Quick Probe Window
 import argparse, csv, errno, gzip, hashlib, ipaddress, json, os, random, re, socket, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -36,8 +37,10 @@ SOCKS_PORTS = {1080, 1081, 9050}
 STRICT_TLS_PORTS = {465, 993, 995, 853}
 SUPPORTED_METHODS = ("GET","HEAD","OPTIONS","POST","PUT","DELETE","PATCH","TRACE")
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-VERSION = "benScan 7.5-fr"
-VERSION_SHORT = "v7.5-fr"
+APP_VERSION = "1.13"                   # المصدر الوحيد لإصدار التطبيق
+ENGINE_VERSION = "7.5-fr"               # المصدر الوحيد لإصدار محرك الفحص
+VERSION = f"BenScan {APP_VERSION}"     # الاسم الظاهر في الواجهة والطرفية
+PHONE_MAX_WORKERS = 48     # سقف العمال على الهاتف (Wi-Fi/LAN)
 
 # ===================== i18n (FR / AR / FR+AR) =====================
 LANG_CONFIG_FILE = "benscan_lang.json"
@@ -727,47 +730,42 @@ def save_sources_state(state):
         atomic_write_file(SOURCES_STATE_FILE, lambda f: f.write(json.dumps(state, ensure_ascii=False, indent=2)))
     except Exception: pass
 
+LAST_SOURCE_STATS = []
+
 def run_passive(domain, workers=6):
+    global LAST_SOURCE_STATS
     builtin = {"crtsh": src_crtsh, "certspotter": src_certspotter, "hackertarget": src_hackertarget,
                "rapiddns": src_rapiddns, "otx": src_otx, "subdomain_center": src_subdomain_center,
                "urlscan": src_urlscan, "wayback": src_wayback, "commoncrawl": src_commoncrawl}
-    cfg = load_sources_config()
-    state = load_sources_state()
-    now = time.time()
-    jobs = []
-    print("\n[*] جلب سلبي من المصادر المفعّلة...")
-    for s in cfg:
-        name = s.get("name", "?")
-        if not s.get("enabled", True):
-            print(f"  - {name}: معطّل"); continue
-        st = state.setdefault(name, {"fails": 0, "skip_until": 0})
-        if st.get("skip_until", 0) > now:
-            left_h = int((st["skip_until"] - now) / 3600) + 1
-            print(f"  - {name}: متخطّى (فشل {st.get('fails', 0)} مرات، يرجع بعد ~{left_h} ساعة)"); continue
-        if s.get("id") == "custom" and s.get("url"):
-            fn = lambda d, u=s["url"]: src_custom(u, d)
-        elif s.get("id") in builtin:
-            fn = builtin[s["id"]]
+    cfg, state, now = load_sources_config(), load_sources_state(), time.time()
+    jobs, stats = [], []
+    for item in cfg:
+        name = item.get("name", "?")
+        if not item.get("enabled", True):
+            stats.append({"source":name,"status":"disabled","count":0,"error":""}); continue
+        st = state.setdefault(name, {"fails":0,"skip_until":0})
+        if st.get("skip_until",0)>now:
+            stats.append({"source":name,"status":"skipped","count":0,"error":"cooldown"}); continue
+        if item.get("id")=="custom" and item.get("url"): fn=lambda d,u=item["url"]:src_custom(u,d)
+        elif item.get("id") in builtin: fn=builtin[item["id"]]
         else:
-            print(f"  - {name}: إعداد ناقص أو مصدر غير معروف"); continue
-        jobs.append((name, fn, st))
-    subs = set(); ok_count = 0
+            stats.append({"source":name,"status":"error","count":0,"error":"unknown source"}); continue
+        jobs.append((name,fn,st))
+    subs=set()
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {ex.submit(fn, domain): (name, st) for name, fn, st in jobs}
+        futs={ex.submit(fn,domain):(name,st) for name,fn,st in jobs}
         for fut in as_completed(futs):
-            name, st = futs[fut]
+            name,st=futs[fut]
             try:
-                got = fut.result()
-            except Exception as e:
-                st["fails"] = st.get("fails", 0) + 1
-                if st["fails"] >= SOURCE_SKIP_AFTER_FAILS:
-                    st["skip_until"] = time.time() + SOURCE_SKIP_SECONDS
-                print(f"  - {name}: ✗ ERR {str(e)[:60]} (فشل متتالي: {st['fails']})"); continue
-            st["fails"] = 0; st["skip_until"] = 0; ok_count += 1
-            subs |= got
-            print(f"  - {name}: ✓ +{len(got)} (إجمالي {len(subs)})")
+                got=fut.result() or set(); subs |= got
+                st["fails"]=0; st["skip_until"]=0
+                stats.append({"source":name,"status":"ok","count":len(got),"error":""})
+            except Exception as exc:
+                st["fails"]=st.get("fails",0)+1
+                if st["fails"]>=SOURCE_SKIP_AFTER_FAILS: st["skip_until"]=time.time()+SOURCE_SKIP_SECONDS
+                stats.append({"source":name,"status":"error","count":0,"error":str(exc)[:120]})
     save_sources_state(state)
-    print(f"[*] ردّ {ok_count} من {len(jobs)} مصدر مفعّل")
+    LAST_SOURCE_STATS=sorted(stats,key=lambda x:x["source"].lower())
     return subs
 
 # ===================== DNS =====================
@@ -782,11 +780,17 @@ def resolve(host):
         hit = _resolve_cache.get(host)
         if hit is not None and (now - hit[1]) < RESOLVE_CACHE_TTL: return hit[0]
     v4, v6 = set(), set()
+    def _bounded_lookup(family):
+        pool = ThreadPoolExecutor(max_workers=1)
+        fut = pool.submit(socket.getaddrinfo, host, None, family)
+        try: return fut.result(timeout=3.0)
+        except Exception: fut.cancel(); return []
+        finally: pool.shutdown(wait=False, cancel_futures=True)
     try:
-        for i in socket.getaddrinfo(host, None, socket.AF_INET): v4.add(i[4][0])
+        for i in _bounded_lookup(socket.AF_INET): v4.add(i[4][0])
     except OSError: pass
     try:
-        for i in socket.getaddrinfo(host, None, socket.AF_INET6): v6.add(i[4][0])
+        for i in _bounded_lookup(socket.AF_INET6): v6.add(i[4][0])
     except OSError: pass
     result = tuple(sorted(v4) + sorted(v6))
     with _resolve_cache_lock:
@@ -1495,7 +1499,6 @@ def probe_port_full(host, ips, port, timeout, domain, methods=("GET",), features
         try:
             connected_sock = socket.create_connection((ip, port), timeout=min(timeout, 3.5))
         except Exception: return None
-
     if not is_http_like and not is_tls_port:
         cls_srv, banner = grab_banner(connected_sock, port, timeout=1.5)
         try: connected_sock.close()
@@ -1561,7 +1564,9 @@ def probe_port_full(host, ips, port, timeout, domain, methods=("GET",), features
         f_parsed, f_host, f_ip, f_port, f_tls, f_tinfo, chain, ext, por = follow_redirects(
             parsed, host, ip, port, timeout, domain, use_tls, used_method, False)
         redirect_chain = chain; final_status = f_parsed.get("status_code")
-        final_url = f"https://{f_host}{':' + str(f_port) if f_port not in (80,443) else ''}" if f_host else ""
+        final_scheme = "https" if f_tls else "http"
+        default_port = 443 if f_tls else 80
+        final_url = f"{final_scheme}://{f_host}{':' + str(f_port) if f_port != default_port else ''}" if f_host else ""
         external_redir = ext; portal_redir = por
         if not ext and not por and f_parsed.get("ok_http"):
             parsed = f_parsed
@@ -1698,13 +1703,15 @@ def _resolve_or_pre(s):
     if s in PRESOLVED: return [PRESOLVED[s]]
     return resolve(s)
 
+_LABEL_RE = re.compile(r"(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
 def load_domains_from_file(path, base_domain=None):
     out = set()
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#"): continue
-            m = re.match(r"^\d+[\.\)]\s*(.+)$", line)
+            m = re.match(r"^\d+[\.\)]\s+(.+)$", line)
             if m: line = m.group(1).strip()
             parts = line.split()
             if len(parts) >= 2 and is_ip(parts[1]):
@@ -1714,7 +1721,7 @@ def load_domains_from_file(path, base_domain=None):
             if base_domain and not is_ip(line):
                 v = valid_sub(line, base_domain)
                 if v: out.add(v)
-            elif "." in line or is_ip(line): out.add(line)
+            elif "." in line or is_ip(line) or _LABEL_RE.fullmatch(line): out.add(line)
     return out
 
 def pick_profile_auto(ip):
@@ -2994,9 +3001,7 @@ def run_cidr_flow(args, features):
     host_ips = {ip: [ip] for ip in alive}
     print(f"\n[*] Phase 1: TCP state sweep لـ {len(alive)} جهاز على {len(ports)} منفذ ...", flush=True)
     t_p1 = time.monotonic()
-    open_map, counters, all_results = phase1_tcp_sweep(
-        targets_ips, ports, args.timeout or 1.0, args.workers or 64, 1, collect_all=True
-    )
+    open_map, counters, all_results = phase1_tcp_sweep(        targets_ips, ports, args.timeout or 1.0, args.workers or 64, 1, collect_all=True    )
     print(f"[*] انتهت في {int(time.monotonic()-t_p1)}ث | open={counters['open']} closed={counters['closed']} filtered={counters['filtered']}")
     # كشف الـ catch-all على مستوى الجهاز (مثل وضع المنافذ): نتائج 'مفتوح' عليهم غير موثوقة
     suspect = detect_port_catchall(targets_ips, args.timeout or 1.0, args.workers or 64)
@@ -3447,6 +3452,8 @@ def pick_ports(preset, custom):
         return list(bs.COMMON_25)
     if preset == "100":
         return list(bs.TOP100_PORTS)
+    if preset == "all":
+        return list(range(1, 65536))
     if preset == "custom" and custom:
         parsed, _bad = bs.parse_ports_spec(custom, default_list=bs.AUTO_PORTS)
         return list(parsed or bs.AUTO_PORTS)
@@ -3466,6 +3473,7 @@ def pick_timing(profile, timeout_v, workers_v):
         w = int(workers_v) if workers_v else w
     except ValueError:
         pass
+    w = max(1, min(int(w), PHONE_MAX_WORKERS))
     return t, w, r
 
 
@@ -3488,12 +3496,74 @@ def device_names(ips):
 
 
 # ===================== مهمة الفحص (في الخلفية) =====================
-def _public(job):
-    """نسخة من المهمة بدون الحقول الداخلية (للواجهة والتصدير)."""
-    keys = ("id", "created_at", "mode", "target", "status", "stage", "stages", "pct", "waiting",
+def _build_result_sets(job):
+    """Separate resolved domains from IP scan targets without mixing their exports."""
+    works = job.get("subs_works") or []
+    success_domains = []
+    for item in works:
+        parts = str(item).split()
+        host = parts[0] if parts else ""
+        ip = parts[1] if len(parts) > 1 else ""
+        if host:
+            success_domains.append({"domain": host, "ip": ip, "dns_status": "resolved"})
+    failed_domains = [{"domain": str(x), "reason": "DNS unresolved"} for x in (job.get("subs_dead") or [])]
+    scan_ips = sorted(set(str(x) for x in (job.get("scan_ips") or []) if x))
+    open_by_ip = {}
+    for entry in (job.get("open_list") or []):
+        if not isinstance(entry, dict):
+            continue
+        ip = str(entry.get("ip") or entry.get("host") or "").strip()
+        if not ip:
+            continue
+        try:
+            port = int(entry.get("port"))
+        except (TypeError, ValueError):
+            port = None
+        ports = open_by_ip.setdefault(ip, set())
+        if port is not None and 1 <= port <= 65535:
+            ports.add(port)
+    successful_ips = [{"ip": ip, "open_ports": sorted(open_by_ip[ip])}
+                      for ip in scan_ips if ip in open_by_ip]
+    failed_ips = [{"ip": ip, "reason": "No open TCP ports found in selected scan"}
+                  for ip in scan_ips if ip not in open_by_ip]
+    http_hosts = {str(x.get("host") or "") for x in (job.get("results") or [])}
+    for item in success_domains:
+        item["http_status"] = "responded" if item["domain"] in http_hosts else "not confirmed"
+    job["successful_domains"] = success_domains
+    job["failed_domains"] = failed_domains
+    job["successful_ips"] = successful_ips
+    job["failed_ips"] = failed_ips
+
+
+def _public(job, compact=False):
+    """نسخة عامة للمهمة. compact يحدّ حجم بيانات الواجهة فقط؛ التصدير يبقى كاملاً."""
+    _build_result_sets(job)
+    keys = ("id", "created_at", "mode", "target", "status", "stage", "stages", "stage_timings", "pct", "waiting",
             "decision", "logs", "subs_works", "subs_dead", "subs_junk", "subs_total", "ips_ready",
-            "ips_count", "open_list", "results", "lan_rows", "counters", "dns", "error", "ports_spec")
-    return {k: job.get(k) for k in keys}
+            "ips_count", "open_list", "results", "lan_rows", "counters", "dns", "error", "ports_spec",
+            "source_stats", "features_summary", "successful_domains", "failed_domains", "successful_ips", "failed_ips")
+    data = {k: job.get(k) for k in keys}
+    if compact:
+        # لا نرسل آلاف الصفوف للمتصفح دفعة واحدة؛ ملفات التصدير تبقى كاملة.
+        limits = {"logs": 60, "subs_works": 40, "subs_dead": 40, "subs_junk": 40,
+                  "open_list": 40, "results": 30, "lan_rows": 30,
+                  "successful_domains": 40, "failed_domains": 40,
+                  "successful_ips": 40, "failed_ips": 40}
+        data["display_totals"] = {}
+        for key, limit in limits.items():
+            values = data.get(key) or []
+            data["display_totals"][key] = len(values)
+            if len(values) > limit:
+                data[key] = values[:limit]
+        data["display_limited"] = any(data["display_totals"][k] > limits[k] for k in limits)
+        # Also cap nested payloads: one result can contain many subresources.
+        for row in data.get("results") or []:
+            if isinstance(row, dict):
+                if isinstance(row.get("subresources"), list):
+                    row["subresources"] = row["subresources"][:3]
+                if isinstance(row.get("redirect_chain"), list):
+                    row["redirect_chain"] = row["redirect_chain"][:5]
+    return data
 
 
 def run_job(job_id):
@@ -3510,10 +3580,11 @@ def run_job(job_id):
                 job["logs"] = job["logs"][-500:]
 
     def stage(name, pct=None):
+        now_stage=time.monotonic()
         with JOBS_LOCK:
-            job["stages"].append(name)
-            job["stage"] = name
-            job["pct"] = pct
+            prev=job.get("stage"); started=job.get("_stage_started")
+            if prev and started: job.setdefault("stage_timings",[]).append({"stage":prev,"seconds":round(now_stage-started,2)})
+            job["stages"].append(name); job["stage"]=name; job["_stage_started"]=now_stage; job["pct"]=pct
         log(f"▶ المرحلة {len(job['stages'])}: {name}")
 
     def setpct(v):
@@ -3542,6 +3613,10 @@ def run_job(job_id):
 
     def finish(status):
         with JOBS_LOCK:
+            started=job.get("_stage_started")
+            if started and job.get("stage"):
+                job.setdefault("stage_timings",[]).append({"stage":job["stage"],"seconds":round(time.monotonic()-started,2)})
+                job["_stage_started"]=None
             job["status"] = status
             job["pct"] = 100 if status == "done" else job.get("pct")
         if status == "done" and P["save_history"]:
@@ -3561,26 +3636,42 @@ def run_job(job_id):
         ms = P["max_subs"]
         keep = P["keep"]
         log(f"بدء الفحص: {mode} | {target} | منافذ={len(ports)}")
-
+        if len(ports) > 5000:
+            log("تحذير: عدد المنافذ كبير جداً، الفحص سيكون بطيئاً خاصة على الهاتف.")
+        if mode in ("single","ports_only","domain") and not is_ip(target):
+            stage("فحص DNS المبدئي")
+            pool=ThreadPoolExecutor(max_workers=1); fut=pool.submit(resolve,target)
+            try: preflight=fut.result(timeout=5.0)
+            except Exception: preflight=(); fut.cancel()
+            finally: pool.shutdown(wait=False,cancel_futures=True)
+            if not preflight: raise ValueError(f"فشل حل DNS للهدف {target}؛ أوقفنا الفحص مبكراً.")
+            log(f"DNS preflight: تم الحل إلى {len(preflight)} عنوان.")
         dom = ""
         tg = []
         ips_all = []
         names, whois_map, icmp_ok = {}, {}, {}
         cidr = False
 
-        if mode == "domain":
-            if bs.is_ip(target):
-                raise ValueError("وضع الدومين يحتاج اسم دومين. للـIP استعمل single.")
-            dom = target.lower().rstrip(".")
+        if mode in ("domain", "list"):
+            if mode == "domain":
+                if bs.is_ip(target):
+                    raise ValueError("وضع الدومين يحتاج اسم دومين. للـIP استعمل single.")
+                dom = target.lower().rstrip(".")
+            else:
+                dom = ""
             subs = set()
-            if P["offline"]:
+            if mode == "list":
+                log("وضع القائمة: ما نستعملوش المصادر العامة ولا تجربة الكلمات، الفحص على الملف المرفوع فقط.")
+            elif P["offline"]:
                 log("وضع بدون إنترنت: تخطينا المصادر العامة والتجربة بالكلمات.")
             else:
                 stage("المصادر العامة (passive)")
                 try:
-                    subs |= bs.run_passive(dom, workers=6)
+                    subs |= run_passive(dom, workers=6)
+                    with JOBS_LOCK: job["source_stats"]=list(LAST_SOURCE_STATS)
                 except Exception as e:
                     log(f"خطأ في المصادر العامة: {e}")
+                    with JOBS_LOCK: job["source_stats"]=[{"source":"passive sources","status":"error","count":0,"error":str(e)[:120]}]
                 log(f"المصادر العامة: {len(subs)} امتداد")
                 words = list(bs.DEFAULT_WORDS)
                 stage("تجربة كلمات شائعة", 0)
@@ -3599,8 +3690,24 @@ def run_job(job_id):
                 stage("تحميل ملف IP")
                 try:
                     loaded = bs.load_domains_from_file(P["ip_file"], None)
+                    nets_in = sorted(x for x in loaded if "/" in x)
+                    loaded = {x for x in loaded if "/" not in x}
+                    for n in nets_in:
+                        try:
+                            hosts = [str(h) for h in ipaddress.ip_network(n, strict=False).hosts()]
+                        except ValueError:
+                            log(f"شبكة غير صالحة تم تخطيها: {n}")
+                            continue
+                        if len(hosts) > MAX_HOSTS:
+                            log(f"الشبكة {n} فيها {len(hosts)} عنوان والحد {MAX_HOSTS}، تم تخطيها.")
+                            continue
+                        loaded |= set(hosts)
                     subs |= loaded
-                    log(f"ملف IP: {len(loaded)} امتداد محمّل")
+                    log(f"ملف IP: {len(loaded)} هدف محمّل" + (f" (من {len(nets_in)} شبكة)" if nets_in else ""))
+                    fp = P.get("file_ports") or []
+                    if fp:
+                        ports = sorted(set(ports) | set(fp))
+                        log(f"منافذ من الملف: {fp}")
                 except OSError as e:
                     log(f"خطأ في ملف IP: {e}")
 
@@ -3627,10 +3734,17 @@ def run_job(job_id):
                 log(f"تم حفظ {len(lines)} سطر في ملف IP (تحميل من النتائج).")
 
             works, dead = [], []
+            # حل الأسماء بالتوازي (16 في نفس الوقت) بدل واحد واحد، باش ما يتأخرش الفحص على DNS بطيء
+            stage("حل الامتدادات", 0)
+            pre_res = {}
+            with ThreadPoolExecutor(max_workers=16) as ex:
+                for k, (s, ips_s) in enumerate(zip(clean, ex.map(bs._resolve_or_pre, clean)), 1):
+                    pre_res[s] = ips_s
+                    setpct(round(k * 100 / max(len(clean), 1), 1))
             for s in clean:
                 if len(tg) >= ms:
                     break
-                ips = bs._resolve_or_pre(s)
+                ips = pre_res.get(s) or []
                 if ips:
                     tg.append((s, ips[0]))
                     works.append(f"{s} {ips[0]}")
@@ -3640,13 +3754,13 @@ def run_job(job_id):
             with JOBS_LOCK:
                 job["subs_works"] = works
                 job["subs_dead"] = dead
-            log(f"يخدم: {len(works)} | ما يخدمش: {len(dead)} | مخفية: {len(junk)}")
+            log(f"تم حلّه: {len(works)} | لم يُحلّ: {len(dead)} | مخفية: {len(junk)}")
 
             if P["resolve_only"]:
                 log("وقفنا قبل الفحص. قطع الإنترنت، وبعدين شغّل بـ'ملف IP' + offline.")
                 finish("done")
                 return
-            if feats.get("dns") and not P["offline"]:
+            if feats.get("dns") and not P["offline"] and dom:
                 d = bs.dns_diag(dom)
                 with JOBS_LOCK:
                     job["dns"] = d
@@ -3688,6 +3802,28 @@ def run_job(job_id):
             ips_all = [r[0]]
             dom = "" if bs.is_ip(target) else target
 
+        # Apply optional diagnostics consistently to single/domain/CIDR targets.
+        if feats.get("dns") and not P["offline"] and mode not in ("domain", "list") and not bs.is_ip(target):
+            stage("تشخيص DNS")
+            try:
+                with JOBS_LOCK:
+                    job["dns"] = bs.dns_diag(target)
+            except Exception as e:
+                log(f"تعذر تشخيص DNS: {e}")
+        if feats.get("whois"):
+            stage("WHOIS / ASN")
+            for ip_w in list(dict.fromkeys(ips_all))[:10]:
+                try:
+                    w = bs.whois_lookup(ip_w, timeout=min(tout + 2, 8))
+                    if w:
+                        whois_map[ip_w] = w
+                except Exception as e:
+                    log(f"WHOIS {ip_w}: {e}")
+            with JOBS_LOCK:
+                job["whois_map"] = whois_map
+
+        with JOBS_LOCK:
+            job["scan_ips"] = list(ips_all)
         stage("فحص المنافذ", 0)
         om, cnt, allr = bs.phase1_tcp_sweep(
             tg, ports, tout, wk, rt, collect_all=True,
@@ -3695,9 +3831,19 @@ def run_job(job_id):
         counters = {k: v for k, v in cnt.items() if k != "responded_ips"}
         open_list = [{"host": h, "ip": m.get("ip", h), "port": p, "tcp_ms": m.get("tcp_ms")}
                      for (h, p), m in sorted(om.items())]
+        # Normalize KPI values from the actual scan collections before publishing them.
+        # This prevents the UI from showing zero when the open-port list contains entries.
+        counters["open"] = len(open_list)
+        counters["closed"] = int(cnt.get("closed", 0) or 0)
+        counters["filtered"] = int(cnt.get("filtered", 0) or 0)
+        counters["error"] = int(cnt.get("error", 0) or 0)
+        counters["tested"] = sum(counters[k] for k in ("open", "closed", "filtered", "error"))
+        counters["responded_ip_count"] = len(cnt.get("responded_ips", []) or [])
         with JOBS_LOCK:
             job["counters"] = counters
             job["open_list"] = open_list
+            job["open_count"] = len(open_list)
+            job["tested_count"] = counters["tested"]
         log(f"المنافذ: مفتوح={cnt.get('open', 0)} مغلق={cnt.get('closed', 0)} مفلتر={cnt.get('filtered', 0)}")
 
         if cidr:
@@ -3709,7 +3855,11 @@ def run_job(job_id):
             with JOBS_LOCK:
                 job["lan_rows"] = rows
 
-        catch = bs.detect_port_catchall(tg, tout, wk) if (tg and cnt.get("open")) else set()
+        # Port-only mode must finish immediately after the TCP sweep.
+        # Catch-all detection performs extra network probes and is unnecessary
+        # when the user explicitly selected a ports-only scan.
+        catch = (bs.detect_port_catchall(tg, tout, wk)
+                 if (mode != "ports_only" and tg and cnt.get("open")) else set())
         if catch:
             log(f"{len(catch)} هدف يقبل كل المنافذ (catch-all)، مخفي إلا إذا فعّلت keep.")
 
@@ -3728,24 +3878,49 @@ def run_job(job_id):
                 return
             items = [(h, p, mm) for (h, p), mm in sorted(om.items()) if keep or h not in catch][:ms]
             stage("فحص HTTP/TLS", 0)
-            for idx, (h, p, mm) in enumerate(items, 1):
-                setpct(round(idx * 100 / max(len(items), 1), 1))
+            from concurrent.futures import wait as _fwait, FIRST_COMPLETED
+            per_port_limit = max(30.0, tout * 8)
+            http_workers = max(1, min(wk, 16))
+            http_pool = ThreadPoolExecutor(max_workers=http_workers)
+            fut_map = {}
+            for (h, p, mm) in items:
                 ip = mm.get("ip", h)
-                try:
-                    res = bs.probe_port_full(h, [ip], p, tout, dom or h, methods, feats)
-                except Exception as e:
-                    log(f"{h}:{p} خطأ: {e}")
-                    continue
-                if not res:
-                    log(f"{h}:{p} لا يرد")
-                    continue
-                if not keep and res.get("auth") == "ISP_PORTAL":
-                    continue
-                if not keep and res.get("class") == "CATCH_ALL":
-                    continue
-                res["device"] = names.get(ip, "")
-                results.append(res)
-                log(f"{h}:{p} [{res.get('class', '')}] {res.get('status_line', '')}")
+                fut_map[http_pool.submit(bs.probe_port_full, h, [ip], p, tout, dom or h, methods, feats)] = (h, p, mm)
+            total_items = max(len(items), 1)
+            deadline = time.monotonic() + per_port_limit * (-(-len(items) // http_workers)) + 60
+            pending = set(fut_map)
+            done_n = 0
+            while pending:
+                if time.monotonic() > deadline:
+                    break
+                done_now, pending = _fwait(pending, timeout=1.0, return_when=FIRST_COMPLETED)
+                for fut in done_now:
+                    h, p, mm = fut_map[fut]
+                    ip = mm.get("ip", h)
+                    done_n += 1
+                    setpct(round(done_n * 100 / total_items, 1))
+                    try:
+                        res = fut.result()
+                    except Exception as e:
+                        log(f"{h}:{p} خطأ: {e}")
+                        continue
+                    if not res:
+                        log(f"{h}:{p} لا يرد")
+                        continue
+                    if not keep and res.get("auth") == "ISP_PORTAL":
+                        continue
+                    if not keep and res.get("class") == "CATCH_ALL":
+                        continue
+                    res["device"] = names.get(ip, "")
+                    results.append(res)
+                    log(f"{h}:{p} [{res.get('class', '')}] {res.get('status_line', '')}")
+            for fut in pending:
+                h, p, _mm = fut_map[fut]
+                fut.cancel()
+                done_n += 1
+                setpct(round(done_n * 100 / total_items, 1))
+                log(f"{h}:{p} انتهت المهلة (تجاوز {per_port_limit:.0f} ثانية)")
+            http_pool.shutdown(wait=False, cancel_futures=True)
 
         with JOBS_LOCK:
             job["results"] = results
@@ -3762,6 +3937,11 @@ def run_job(job_id):
 
 # ===================== الصفحات =====================
 BASE_CSS = """
+table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+td,th{word-break:break-word;white-space:normal;vertical-align:top;}
+.linklist,.ltr{overflow-wrap:anywhere;word-break:break-all;}
+pre,code{white-space:pre-wrap;word-break:break-all;}
+@media (max-width:640px){body{font-size:15px}.card{padding:12px}h3{font-size:18px}}
 :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --text:#f1f5f9; --muted:#94a3b8; --accent:#0ea5e9; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }
 * { box-sizing:border-box; }
 body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); direction:rtl; }
@@ -3791,8 +3971,11 @@ button.ok { background:var(--ok); color:#052e16; }
 .tab-btn.active { background:var(--card); color:var(--accent); border-color:var(--accent); }
 .kv-table td:first-child { color:var(--muted); width:170px; font-weight:600; }
 pre.out { background:#020617; color:#e2e8f0; padding:12px; border-radius:8px; overflow:auto; font-size:12px; direction:ltr; text-align:left; max-height:360px; white-space:pre-wrap; }
-table { width:100%; border-collapse:collapse; font-size:13px; direction:ltr; text-align:left; }
+table { width:100%; min-width:560px; border-collapse:collapse; font-size:13px; direction:ltr; text-align:left; }
+/* Keep wide result tables usable on phones without stretching the whole page. */
+.card table { display:block; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
 th, td { padding:8px; border-bottom:1px solid var(--line); vertical-align:top; }
+@media(max-width:600px){ table{font-size:12px} th,td{padding:7px;white-space:nowrap} }
 th { color:var(--muted); font-weight:600; }
 .badge { padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; background:#334155; display:inline-block; }
 .badge.ok { background:#14532d; color:#86efac; }
@@ -3824,21 +4007,84 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 }
 </script>
+<script>
+(function(){
+function initBenScanUI(){
+const translations={
+fr:{
+"الفحص":"Scanner","فحص سريع (PROBE)":"Test rapide (PROBE)","السجل المحفوظ":"Historique enregistré","حول التطبيق":"À propos de l’application",
+"بدء فحص جديد":"Démarrer un nouveau scan","وضع الفحص":"Mode de scan","هدف واحد (single)":"Cible unique (single)","منافذ فقط (ports)":"Ports uniquement (ports)","دومين + امتداداته (domain)":"Domaine + sous-domaines (domain)","نطاق شبكة (CIDR / LAN)":"Plage réseau (CIDR / LAN)",
+"الهدف":"Cible","IP أو دومين أو نطاق شبكة حسب الوضع.":"IP, domaine ou plage réseau selon le mode.","ملف IP محفوظ (اختياري، مسار على الهاتف)":"Fichier IP enregistré (facultatif, chemin sur le téléphone)","الملف الشبكي (Profile)":"Profil réseau","قائمة المنافذ":"Liste des ports","مخصص":"Personnalisé","Timeout (ثانية، اختياري)":"Délai d’attente (secondes, facultatif)","حسب الملف الشبكي":"Selon le profil réseau","Workers (اختياري)":"Workers (facultatif)","أقصى عدد امتدادات":"Nombre maximal de sous-domaines",
+"تتبع التحويلات":"Suivi des redirections","التقنية + CDN":"Technologie + CDN","أول 10 أجهزة":"10 premiers appareils","حالة الأجهزة":"État des appareils","للدومين":"Pour le domaine","موارد فرعية":"Ressources secondaires","أظهر catch-all وISP":"Afficher catch-all et ISP","المراحل وبدون إنترنت (للدومين)":"Étapes et mode hors ligne (domaine)","بلا مصادر عامة ولا تجربة كلمات":"Sans sources publiques ni test de mots","حل IP واحفظ (ملف للتحميل)":"Résoudre les IP et enregistrer (fichier à télécharger)","حل IP فقط ووقف قبل الفحص":"Résoudre les IP uniquement et arrêter avant le scan","وقفات بين المراحل":"Pauses entre les étapes","حفظ هذا الفحص في السجل (SQLite)":"Enregistrer ce scan dans l’historique (SQLite)","ابدأ الفحص":"Démarrer le scan","الجلسات في الذاكرة":"Sessions en mémoire","النتائج":"Résultats","الامتدادات":"Sous-domaines","السجل المباشر":"Journal en direct","الحالة":"État","التقدم":"Progression","المرحلة":"Étape","بانتظار قرارك:":"En attente de votre décision :","متابعة":"Continuer","وقف":"Arrêter","خروج":"Quitter","المجموع":"Total","تم حلّه":"Résolu","لم يُحلّ":"Non résolu","أسماء مولّدة مخفية":"Noms générés masqués","نتائج كل مصدر":"Résultats par source","المصدر":"Source","الحالة":"État","العدد":"Nombre","الخطأ":"Erreur","كل المنافذ المفتوحة":"Tous les ports ouverts","بلا HTTP":"Sans HTTP","زمن المراحل":"Durée des étapes","ثانية":"secondes","الخيارات المفعّلة":"Options activées","جدول الشبكة":"Tableau réseau","اسم الجهاز":"Nom de l’appareil","الشركة (MAC)":"Fabricant (MAC)","المنافذ":"Ports","تحذيرات":"Avertissements","لا توجد نتائج بعد.":"Aucun résultat pour le moment.","لم تبدأ المراحل بعد...":"Les étapes n’ont pas encore commencé…","خطأ":"Erreur",
+"فحص سريع (PROBE - SMART)":"Test rapide (PROBE - SMART)","الهدف (IP / Domain / SNI)":"Cible (IP / domaine / SNI)","SNI مخصص (اختياري)":"SNI personnalisé (facultatif)","فحص تلقائي":"Scan automatique","فحص شامل (TLS/HTTP/WHOIS/QUIC)":"Scan complet (TLS/HTTP/WHOIS/QUIC)","مقارنة DNS (Local vs DoH)":"Comparer DNS (local vs DoH)","معلومات الاتصال":"Informations de connexion","اختبار SNI مخصص":"Tester un SNI personnalisé","النتيجة":"Résultat","نسخ JSON":"Copier JSON","ملخص سريع":"Résumé rapide","JSON الخام":"JSON brut","جاهز. اختر نوع الفحص وأدخل الهدف.":"Prêt. Choisissez le type de scan et saisissez la cible.","أدخل الهدف أولاً":"Saisissez d’abord la cible","جاري الفحص...":"Scan en cours…","تم النسخ":"Copié","لا توجد حقول ملخصة.":"Aucun champ résumé.",
+"الفحوصات المحفوظة (SQLite)":"Scans enregistrés (SQLite)","لا توجد فحوصات محفوظة بعد.":"Aucun scan enregistré pour le moment.","حذف":"Supprimer","Time":"Heure","Mode":"Mode","Target":"Cible","Open":"Ouverts","Services":"Services",
+"NETWORK SCANNER":"SCANNER RÉSEAU","حول التطبيق":"À propos de l’application","منصة أندرويد لاكتشاف الشبكات وتحليل الأجهزة والخدمات وتشخيص الاتصالات، تجمع أدوات الفحص في واجهة واحدة.":"Application Android de découverte réseau, d’analyse des appareils et services et de diagnostic des connexions, réunissant les outils dans une seule interface.","المطوّر:":"Développeur :","إصدار التطبيق:":"Version de l’application :","محرك الفحص:":"Moteur de scan :","حقوق النشر:":"Droits d’auteur :","اللغات:":"Langues :","العربية، الفرنسية، والوضع المزدوج.":"Arabe, français et mode bilingue.","للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.":"À utiliser uniquement sur les réseaux et appareils que vous possédez ou que vous êtes autorisé à tester.","النطاقات الناجحة — DNS":"Domaines résolus — DNS","النطاقات الفاشلة — DNS":"Domaines non résolus — DNS","عناوين IP الناجحة — بها منفذ TCP مفتوح":"Adresses IP avec port TCP ouvert","عناوين IP دون منافذ مفتوحة في الفحص المحدد":"Adresses IP sans port ouvert dans le scan sélectionné","النطاق":"Domaine","السبب":"Raison","IP":"IP","HTTP/HTTPS":"HTTP/HTTPS","المنافذ المفتوحة":"Ports ouverts","حفظ النطاقات الناجحة":"Enregistrer les domaines résolus","حفظ النطاقات الفاشلة":"Enregistrer les domaines non résolus","حفظ IP الناجحة":"Enregistrer les IP avec ports ouverts","حفظ IP الفاشلة":"Enregistrer les IP sans port ouvert","لا توجد عناصر في هذه الفئة.":"Aucun élément dans cette catégorie.","DNS unresolved":"DNS non résolu","No open TCP ports found in selected scan":"Aucun port TCP ouvert trouvé dans le scan sélectionné","responded":"Réponse reçue","not confirmed":"Non confirmé","كل المنافذ المفتوحة":"Tous les ports ouverts","Host":"Hôte","Port":"Port","Class":"Classe","Code":"Code","Server":"Serveur","Tech/CDN":"Technologie/CDN","Title":"Titre","HTTP":"HTTP","زمن المراحل":"Durée des étapes","المرحلة":"Étape","ثانية":"secondes","الخيارات المفعّلة":"Options activées","طرق HTTP:":"Méthodes HTTP :","كشف التقنية و CDN":"Détection de la technologie et du CDN","فحص Ping":"Test Ping","فحص DNS":"Test DNS","الموارد الفرعية":"Ressources secondaires","لا توجد خيارات إضافية مفعّلة.":"Aucune option supplémentaire activée."
+},
+en:{
+"الفحص":"Scan","فحص سريع (PROBE)":"Quick probe (PROBE)","السجل المحفوظ":"Saved history","حول التطبيق":"About",
+"بدء فحص جديد":"Start a new scan","وضع الفحص":"Scan mode","هدف واحد (single)":"Single target (single)","منافذ فقط (ports)":"Ports only (ports)","دومين + امتداداته (domain)":"Domain + subdomains (domain)","نطاق شبكة (CIDR / LAN)":"Network range (CIDR / LAN)",
+"الهدف":"Target","IP أو دومين أو نطاق شبكة حسب الوضع.":"IP, domain, or network range depending on mode.","ملف IP محفوظ (اختياري، مسار على الهاتف)":"Saved IP file (optional, phone path)","الملف الشبكي (Profile)":"Network profile","قائمة المنافذ":"Port list","مخصص":"Custom","Timeout (ثانية، اختياري)":"Timeout (seconds, optional)","حسب الملف الشبكي":"According to network profile","Workers (اختياري)":"Workers (optional)","أقصى عدد امتدادات":"Maximum subdomains",
+"تتبع التحويلات":"Follow redirects","التقنية + CDN":"Technology + CDN","أول 10 أجهزة":"First 10 devices","حالة الأجهزة":"Device status","للدومين":"For domain","موارد فرعية":"Subresources","أظهر catch-all وISP":"Show catch-all and ISP","المراحل وبدون إنترنت (للدومين)":"Stages and offline mode (domain)","بلا مصادر عامة ولا تجربة كلمات":"No public sources or wordlist probing","حل IP واحفظ (ملف للتحميل)":"Resolve IPs and save (downloadable file)","حل IP فقط ووقف قبل الفحص":"Resolve IPs only and stop before scan","وقفات بين المراحل":"Pause between stages","حفظ هذا الفحص في السجل (SQLite)":"Save this scan to history (SQLite)","ابدأ الفحص":"Start scan","الجلسات في الذاكرة":"In-memory sessions","النتائج":"Results","الامتدادات":"Subdomains","السجل المباشر":"Live log","الحالة":"Status","التقدم":"Progress","المرحلة":"Stage","بانتظار قرارك:":"Waiting for your decision:","متابعة":"Continue","وقف":"Stop","خروج":"Exit","المجموع":"Total","تم حلّه":"Resolved","لم يُحلّ":"Unresolved","أسماء مولّدة مخفية":"Hidden generated names","نتائج كل مصدر":"Results by source","المصدر":"Source","العدد":"Count","الخطأ":"Error","كل المنافذ المفتوحة":"All open ports","بلا HTTP":"No HTTP","زمن المراحل":"Stage durations","ثانية":"seconds","الخيارات المفعّلة":"Enabled options","جدول الشبكة":"Network table","اسم الجهاز":"Device name","الشركة (MAC)":"Vendor (MAC)","المنافذ":"Ports","تحذيرات":"Warnings","لا توجد نتائج بعد.":"No results yet.","لم تبدأ المراحل بعد...":"Stages have not started yet…","خطأ":"Error",
+"فحص سريع (PROBE - SMART)":"Quick scan (PROBE - SMART)","الهدف (IP / Domain / SNI)":"Target (IP / domain / SNI)","SNI مخصص (اختياري)":"Custom SNI (optional)","فحص تلقائي":"Auto scan","فحص شامل (TLS/HTTP/WHOIS/QUIC)":"Full scan (TLS/HTTP/WHOIS/QUIC)","مقارنة DNS (Local vs DoH)":"Compare DNS (Local vs DoH)","معلومات الاتصال":"Connection info","اختبار SNI مخصص":"Custom SNI test","النتيجة":"Result","نسخ JSON":"Copy JSON","ملخص سريع":"Quick summary","JSON الخام":"Raw JSON","جاهز. اختر نوع الفحص وأدخل الهدف.":"Ready. Choose a scan type and enter a target.","أدخل الهدف أولاً":"Enter a target first","جاري الفحص...":"Scanning…","تم النسخ":"Copied","لا توجد حقول ملخصة.":"No summary fields.",
+"الفحوصات المحفوظة (SQLite)":"Saved scans (SQLite)","لا توجد فحوصات محفوظة بعد.":"No saved scans yet.","حذف":"Delete","Time":"Time","Mode":"Mode","Target":"Target","Open":"Open","Services":"Services",
+"NETWORK SCANNER":"NETWORK SCANNER","حول التطبيق":"About BenScan","منصة أندرويد لاكتشاف الشبكات وتحليل الأجهزة والخدمات وتشخيص الاتصالات، تجمع أدوات الفحص في واجهة واحدة.":"An Android platform for network discovery, device and service analysis, and connection diagnostics in one interface.","المطوّر:":"Developer:","إصدار التطبيق:":"App version:","محرك الفحص:":"Scan engine:","حقوق النشر:":"Copyright:","اللغات:":"Languages:","العربية، الفرنسية، والوضع المزدوج.":"Arabic, French, and bilingual mode.","للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.":"Use only on networks and devices you own or are authorized to test.","النطاقات الناجحة — DNS":"Successful domains — DNS","النطاقات الفاشلة — DNS":"Failed domains — DNS","عناوين IP الناجحة — بها منفذ TCP مفتوح":"IP addresses with open TCP ports","عناوين IP دون منافذ مفتوحة في الفحص المحدد":"IP addresses with no open ports in selected scan","النطاق":"Domain","السبب":"Reason","IP":"IP","HTTP/HTTPS":"HTTP/HTTPS","المنافذ المفتوحة":"Open ports","حفظ النطاقات الناجحة":"Save successful domains","حفظ النطاقات الفاشلة":"Save failed domains","حفظ IP الناجحة":"Save successful IPs","حفظ IP الفاشلة":"Save IPs without open ports","لا توجد عناصر في هذه الفئة.":"No items in this category.","DNS unresolved":"DNS unresolved","No open TCP ports found in selected scan":"No open TCP ports found in selected scan","responded":"Responded","not confirmed":"Not confirmed","كل المنافذ المفتوحة":"All open ports","Host":"Host","Port":"Port","Class":"Class","Code":"Code","Server":"Server","Tech/CDN":"Tech/CDN","Title":"Title","HTTP":"HTTP","زمن المراحل":"Stage durations","المرحلة":"Stage","ثانية":"seconds","الخيارات المفعّلة":"Enabled options","طرق HTTP:":"HTTP methods:","كشف التقنية و CDN":"Technology and CDN detection","فحص Ping":"Ping test","فحص DNS":"DNS check","الموارد الفرعية":"Subresources","لا توجد خيارات إضافية مفعّلة.":"No extra options enabled."
+}};
+const h=document.querySelector('header');if(!h || !document.body || document.getElementById('bsLang'))return;
+const c=document.createElement('span');c.style.cssText='margin-inline-start:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap';
+c.innerHTML='<select id="bsLang" aria-label="Language" style="width:auto;padding:5px"><option value="ar">العربية</option><option value="fr">Français</option><option value="en">English</option></select><button id="bsTheme" class="sec" type="button" style="padding:5px 8px">◐</button><span id="bsClock" class="meta"></span>';h.appendChild(c);
+const sel=c.querySelector('#bsLang');
+function storageGet(key){try{return localStorage.getItem(key)}catch(_){return null}}
+function storageSet(key,value){try{localStorage.setItem(key,value)}catch(_){}}
+const savedLang=storageGet('benscan_lang');sel.value=['ar','fr','en'].includes(savedLang)?savedLang:'ar';
+function translateRoot(root){
+ const lang=sel.value,dict=translations[lang];if(!dict||!root)return;
+ const keys=Object.keys(dict).sort((x,y)=>y.length-x.length);
+ if(!keys.length)return;
+ const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);const nodes=[];let node;
+ while(node=walker.nextNode())nodes.push(node);
+ for(const n of nodes){
+  if(c.contains(n))continue;
+  if(n.parentElement&&n.parentElement.closest&&n.parentElement.closest('#logs'))continue;
+  const old=n.nodeValue;if(!old||!old.trim())continue;
+  let v=old;
+  for(const k of keys){if(v.indexOf(k)!==-1)v=v.split(k).join(dict[k]);}
+  if(v!==old)n.nodeValue=v;
+ }
+ const els=root.querySelectorAll?root.querySelectorAll('input[placeholder],textarea[placeholder],button[title],[aria-label]'):[];
+ for(const el of els){for(const attr of ['placeholder','title','aria-label']){const v=el.getAttribute(attr);if(v&&dict[v])el.setAttribute(attr,dict[v]);}}
+}
+window.__bsTranslate=function(){if(sel.value!=='ar')translateRoot(document.body);};
+function apply(){const lang=sel.value;document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';if(lang!=='ar')translateRoot(document.body);}
+sel.onchange=()=>{storageSet('benscan_lang',sel.value);location.reload()};apply();
+// لا مراقب للصفحة: الترجمة تُطبّق مرة واحدة بعد كل تحديث (انظر __bsTranslate)
+const themeBtn=c.querySelector('#bsTheme');
+function setTheme(mode){const light=mode==='light';document.body.classList.toggle('bs-light',light);storageSet('benscan_theme',light?'light':'dark');themeBtn.textContent=light?'☾':'☀';themeBtn.title=light?'Activer le mode sombre / تفعيل الوضع الداكن':'Activer le mode clair / تفعيل الوضع الفاتح';themeBtn.setAttribute('aria-label',themeBtn.title)}
+setTheme(storageGet('benscan_theme')==='light'?'light':'dark');
+themeBtn.onclick=()=>setTheme(document.body.classList.contains('bs-light')?'dark':'light');
+const tick=()=>{const x=c.querySelector('#bsClock');if(x){const locale=sel.value==='fr'?'fr-FR':sel.value==='en'?'en-US':'ar-DZ';x.textContent=new Date().toLocaleString(locale,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})}};tick();setInterval(tick,1000);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initBenScanUI,{once:true});else initBenScanUI();
+})();
+</script><style>
+body.bs-light{--bg:#f1f5f9;--card:#fff;--line:#cbd5e1;--text:#0f172a;--muted:#475569}body.bs-light header{background:#e2e8f0}
+table{max-width:100%;}table th,table td{vertical-align:top;}@media(max-width:600px){header{gap:6px;padding:9px;align-items:center}header a{font-size:12px;padding:5px 7px}header #bsLang{max-width:112px}.card{padding:12px;min-width:0}table{display:block;width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;white-space:nowrap;font-size:11px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}table th,table td{padding:7px 8px;min-width:68px}.wrap{padding:0 8px}pre.out{max-width:100%;overflow:auto}}
+</style>
 """
 
 NAV = """
 <header>
-  <strong>BenScan 1.0</strong>
+  <strong>{ver}</strong>
   <a href="/" class="{h}">الفحص</a>
   <a href="/probe" class="{p}">فحص سريع (PROBE)</a>
   <a href="/history" class="{s}">السجل المحفوظ</a>
+  <a href="/import">استيراد القوائم</a>
   <a href="/about" class="{a}">حول التطبيق</a>
 </header>
 """
 
 
 def nav(active):
-    return NAV.format(h="active" if active == "home" else "", p="active" if active == "probe" else "",
+    return NAV.format(ver=VERSION, h="active" if active == "home" else "", p="active" if active == "probe" else "",
                       s="active" if active == "history" else "", a="active" if active == "about" else "")
 
 
@@ -3851,12 +4097,12 @@ def index_page():
             f"<span class='meta'>{esc(j['created_at'])}</span></li>" for j in jobs)
     jobs_html = f"<ul>{job_items}</ul>" if jobs else "<p class='meta'>لا توجد فحوصات حالية.</p>"
     return f"""<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>BenScan 1.0</title>{BASE_HEAD}</head>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>{VERSION}</title>{BASE_HEAD}</head>
 <body>{nav('home')}
 <div class="wrap">
   <div class="card">
     <h3>بدء فحص جديد</h3>
-    <form method="post" action="/scan">
+    <form method="post" action="/scan" enctype="multipart/form-data">
       <div class="row">
         <div>
           <label>وضع الفحص</label>
@@ -3870,7 +4116,7 @@ def index_page():
         </div>
         <div>
           <label>الهدف</label>
-          <input type="text" name="target" id="target" placeholder="benchochasite.com أو 192.168.8.0/24" required>
+          <input type="text" name="target" id="target" placeholder="benchochasite.com أو 192.168.8.0/24 (اتركه فارغاً إذا رفعت قائمة)">
           <p class="hint">IP أو دومين أو نطاق شبكة حسب الوضع.</p>
         </div>
       </div>
@@ -3878,7 +4124,7 @@ def index_page():
       <div class="row" id="ipfile_row">
         <div>
           <label>ملف IP محفوظ (اختياري، مسار على الهاتف)</label>
-          <input type="text" name="ip_file" placeholder="/storage/emulated/0/Download/xxx.subs_ips.txt">
+          <input type="file" name="ip_file_upload" accept=".txt,.csv"> <textarea name="ip_text" rows="3" style="width:100%" placeholder="أو الصق قائمة الامتدادات هنا (دومين أو IP في كل سطر)"></textarea>
           <p class="hint">سطور "اسم IP" تحفظت من قبل، باش تفحص بلا ما تحل الدومين من جديد.</p>
         </div>
       </div>
@@ -3900,6 +4146,7 @@ def index_page():
             <option value="auto">Auto (8 منافذ)</option>
             <option value="25" selected>Common (25)</option>
             <option value="100">Top 100</option>
+            <option value="all">كل المنافذ 1-65535 (ثقيل جداً)</option>
             <option value="custom">مخصص</option>
           </select>
           <input type="text" name="ports_custom" placeholder="80,443,8080" style="margin-top:6px">
@@ -3927,6 +4174,7 @@ def index_page():
         <label><input type="checkbox" name="ping" value="1"> ping (حالة الأجهزة)</label>
         <label><input type="checkbox" name="dns" value="1"> dns (للدومين)</label>
         <label><input type="checkbox" name="sub" value="1"> sub (موارد فرعية)</label>
+        <label><input type="checkbox" name="sub_all" value="1"> CDN خارجي (السماح بفحص الموارد خارج النطاق)</label>
         <label><input type="checkbox" name="keep" value="1"> keep (أظهر catch-all وISP)</label>
       </div>
 
@@ -3973,7 +4221,7 @@ modeChanged();
 
 JOB_PAGE = """<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تفاصيل الفحص</title>""" + BASE_HEAD + """</head>
-<body>""" + NAV.format(h="", p="", s="", a="") + """
+<body>""" + NAV.format(ver=VERSION, h="", p="", s="", a="") + """
 <div class="wrap">
   <div class="card">
     <h3 id="title">...</h3>
@@ -4041,40 +4289,85 @@ function render(d) {
   // ملفات التصدير
   let ex = `<a class="btn sec" href="/api/job/${jobId}/export/json">JSON</a>
             <a class="btn sec" href="/api/job/${jobId}/export/csv">CSV</a>
-            <a class="btn sec" href="/api/job/${jobId}/export/ports.txt">Ports TXT</a>`;
+            <a class="btn sec" href="/api/job/${jobId}/export/ports.txt">Ports TXT</a>
+            <a class="btn sec" href="/api/job/${jobId}/export/html">HTML</a>`;
   if (d.lan_rows && d.lan_rows.length) ex += `<a class="btn sec" href="/api/job/${jobId}/export/lan.json">LAN JSON</a>`;
   if (d.ips_ready) ex += `<a class="btn sec" href="/api/job/${jobId}/export/subs_ips.txt">ملف IP (.txt)</a>`;
+  if ((d.successful_domains || []).length || (d.successful_ips || []).length) ex += `<a class="btn sec" href="/api/job/${jobId}/export/results-success.json">JSON النتائج الناجحة</a>`;
   document.getElementById('exports').innerHTML = ex;
 
   // الامتدادات
-  if (d.mode === 'domain' && (d.subs_total || (d.subs_works || []).length || (d.subs_dead || []).length || (d.subs_junk || []).length)) {
+  if (d.mode === 'domain' && (d.subs_total || ((d.display_totals || {}).subs_works ?? (d.subs_works || []).length) || ((d.display_totals || {}).subs_dead ?? (d.subs_dead || []).length) || ((d.display_totals || {}).subs_junk ?? (d.subs_junk || []).length) || (d.source_stats || []).length)) {
     document.getElementById('subs_card').style.display = '';
     let s = `<p class="meta">المجموع: ${d.subs_total ?? 0}</p>`;
-    s += `<details open><summary>يخدم (${(d.subs_works || []).length})</summary><div class="linklist">${list(d.subs_works)}</div></details>`;
-    s += `<details open><summary>ما يخدمش (${(d.subs_dead || []).length})</summary><div class="linklist">${list(d.subs_dead)}</div></details>`;
-    s += `<details><summary>أسماء مولّدة مخفية (${(d.subs_junk || []).length})</summary><div class="linklist">${list(d.subs_junk)}</div></details>`;
+    s += `<details open><summary>تم حلّه (${((d.display_totals || {}).subs_works ?? (d.subs_works || []).length)})</summary><div class="linklist">${list(d.subs_works)}</div></details>`;
+    s += `<details open><summary>لم يُحلّ (${((d.display_totals || {}).subs_dead ?? (d.subs_dead || []).length)})</summary><div class="linklist">${list(d.subs_dead)}</div></details>`;
+    if(d.source_stats&&d.source_stats.length){s+='<h4>نتائج كل مصدر</h4><table><tr><th>المصدر</th><th>الحالة</th><th>العدد</th><th>الخطأ</th></tr>';for(const q of d.source_stats)s+=`<tr><td>${esc(q.source)}</td><td>${esc(q.status)}</td><td>${esc(q.count)}</td><td>${esc(q.error||'-')}</td></tr>`;s+='</table>';}
+    s += `<details><summary>أسماء مولّدة مخفية (${((d.display_totals || {}).subs_junk ?? (d.subs_junk || []).length)})</summary><div class="linklist">${list(d.subs_junk)}</div></details>`;
     if (d.dns) {
       s += `<p class="meta ltr">DNS A: ${esc((d.dns.A || []).join(', ') || '-')} | AAAA: ${esc((d.dns.AAAA || []).join(', ') || '-')} | CNAME: ${esc(d.dns.CNAME || '-')}</p>`;
     }
     document.getElementById('subs').innerHTML = s;
   }
 
-  // النتائج
+  // فصل النتائج الناجحة والفاشلة مع إبقاء النطاقات والـIP في جداول مستقلة
   let html = '';
+  const tableRows = (rows, cols) => rows.length
+    ? '<table><tr>' + cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr>' +
+      rows.map(r => '<tr>' + cols.map(c => '<td>' + esc(c[1](r) || '-') + '</td>').join('') + '</tr>').join('') + '</table>'
+    : '<p class="meta">لا توجد عناصر في هذه الفئة.</p>';
+  if ((d.successful_domains || []).length || (d.failed_domains || []).length) {
+    html += '<h4>النطاقات الناجحة — DNS</h4>' +
+      tableRows(d.successful_domains || [], [['النطاق', r => r.domain], ['IP', r => r.ip], ['HTTP/HTTPS', r => r.http_status]]) +
+      '<a class="btn sec" href="/api/job/' + jobId + '/export/successful_domains.txt">حفظ النطاقات الناجحة</a> ';
+    html += '<h4>النطاقات الفاشلة — DNS</h4>' +
+      tableRows(d.failed_domains || [], [['النطاق', r => r.domain], ['السبب', r => r.reason]]) +
+      '<a class="btn sec" href="/api/job/' + jobId + '/export/failed_domains.txt">حفظ النطاقات الفاشلة</a>';
+  }
+  if ((d.successful_ips || []).length || (d.failed_ips || []).length) {
+    html += '<h4>عناوين IP الناجحة — بها منفذ TCP مفتوح</h4>' +
+      tableRows(d.successful_ips || [], [['IP', r => r.ip], ['المنافذ المفتوحة', r => (r.open_ports || []).join(', ')]]) +
+      '<a class="btn sec" href="/api/job/' + jobId + '/export/successful_ips.txt">حفظ IP الناجحة</a> ';
+    html += '<h4>عناوين IP دون منافذ مفتوحة في الفحص المحدد</h4>' +
+      tableRows(d.failed_ips || [], [['IP', r => r.ip], ['السبب', r => r.reason]]) +
+      '<a class="btn sec" href="/api/job/' + jobId + '/export/failed_ips.txt">حفظ IP الفاشلة</a>';
+  }
   if (d.results && d.results.length) {
     html += '<table><tr><th>Host</th><th>Port</th><th>Class</th><th>Code</th><th>Server</th><th>Tech/CDN</th><th>Title</th></tr>';
     for (const x of d.results) {
       html += `<tr><td>${esc(x.host)}</td><td>${esc(x.port)}</td><td>${esc(x.class || '')}</td><td>${esc(x.status_code || '-')}</td>
                <td>${esc(x.server || '-')}</td><td>${esc((x.cdn || '') + ' ' + (x.tech || ''))}</td><td>${esc(x.title || '')}</td></tr>`;
+      if (x.redirect_chain && x.redirect_chain.length) {
+        html += `<tr><td colspan="7"><strong>سلسلة التحويل:</strong> ${esc(x.redirect_chain.join(' → '))} <strong>الوجهة النهائية:</strong> ${esc(x.final_url || '-')} <strong>الحالة:</strong> ${esc(x.final_status || '-')}</td></tr>`;
+      }
+      if (x.subresources && x.subresources.length) {
+        html += `<tr><td colspan="7"><strong>الموارد الفرعية:</strong> ${x.subresources.map(q => esc(q.url || q.host || '') + ' [' + esc(q.status || q.error || '-') + ']').join(' | ')}</td></tr>`;
+      }
     }
     html += '</table>';
   } else if (d.open_list && d.open_list.length) {
     html += '<pre class="out">' + d.open_list.map(o => `${o.host}:${o.port} (${o.tcp_ms} ms)`).map(esc).join('\\n') + '</pre>';
   } else if (d.lan_rows && d.lan_rows.length) {
     html += '';
-  } else {
+  } else if (!html) {
     html = '<p class="meta">لا توجد نتائج بعد.</p>';
   }
+  if (d.open_list && d.open_list.length) {
+    const httpKeys=new Set((d.results||[]).map(x=>String(x.host)+':'+String(x.port)));
+    html += '<h4 style="margin-top:14px">كل المنافذ المفتوحة</h4><table><tr><th>Host</th><th>IP</th><th>Port</th><th>TCP ms</th><th>HTTP</th></tr>';
+    for(const o of d.open_list) html += `<tr><td>${esc(o.host)}</td><td>${esc(o.ip)}</td><td>${esc(o.port)}</td><td>${esc(o.tcp_ms??'-')}</td><td>${httpKeys.has(String(o.host)+':'+String(o.port))?'HTTP/TLS':'بلا HTTP'}</td></tr>`;
+    html += '</table>';
+  }
+  if(d.stage_timings&&d.stage_timings.length){html+='<h4>زمن المراحل</h4><table><tr><th>المرحلة</th><th>ثانية</th></tr>';for(const t of d.stage_timings)html+=`<tr><td>${esc(t.stage)}</td><td>${esc(t.seconds)}</td></tr>`;html+='</table>';}
+  if(d.features_summary){
+    const f=d.features_summary, labels={follow:'تتبع التحويلات',tech:'كشف التقنية و CDN',whois:'WHOIS / ASN',ping:'فحص Ping',dns:'فحص DNS',subresources:'الموارد الفرعية',subresources_allhosts:'الموارد الخارجية / CDN'};
+    const enabled=Object.keys(labels).filter(k=>!!f[k]).map(k=>labels[k]);
+    const methods=Array.isArray(f.methods)?f.methods.join(', '):'GET';
+    html+='<h4>الخيارات المفعّلة</h4><div class="checks"><span class="badge ok">طرق HTTP: '+esc(methods)+'</span>';
+    html+=enabled.length?enabled.map(x=>'<span class="badge">'+esc(x)+'</span>').join(''):'<span class="meta">لا توجد خيارات إضافية مفعّلة.</span>';
+    html+='</div>';
+  }
+  if(d.counters){html+='<div class="kpi-grid"><div class="kpi"><div class="k">Open</div><div class="v">'+esc(d.counters.open??0)+'</div></div><div class="kpi"><div class="k">Closed</div><div class="v">'+esc(d.counters.closed??0)+'</div></div><div class="kpi"><div class="k">Filtered</div><div class="v">'+esc(d.counters.filtered??0)+'</div></div></div>';}
   if (d.lan_rows && d.lan_rows.length) {
     html += '<h4 style="margin-top:14px">جدول الشبكة</h4><table><tr><th>IP</th><th>الحالة</th><th>الاسم</th><th>الشركة (MAC)</th><th>المنافذ</th><th>تحذيرات</th></tr>';
     for (const r of d.lan_rows) {
@@ -4085,16 +4378,27 @@ function render(d) {
   }
   if (d.error) html += `<p><span class="badge err">خطأ</span> ${esc(d.error)}</p>`;
   document.getElementById('res_area').innerHTML = html;
+  if (d.display_limited) {
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = 'لأداء أفضل على الهاتف، عُرضت عيّنة محدودة (30 نتيجة كحد أقصى، و3 موارد فرعية لكل نتيجة). ملفات التصدير تحتوي على النتائج الكاملة.';
+    document.getElementById('res_area').prepend(note);
+  }
 
   document.getElementById('logs').textContent = (d.logs || []).join('\\n');
 }
 async function poll() {
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), 5000);
   try {
-    const r = await fetch(`/api/job/${jobId}`);
+    const r = await fetch(`/api/job/${jobId}`, {signal: ctl.signal});
     const d = await r.json();
+    clearTimeout(to);
     render(d);
+    if(window.__bsTranslate)window.__bsTranslate();
     if (d.status === 'running' || d.status === 'waiting') setTimeout(poll, 1200);
   } catch (e) {
+    clearTimeout(to);
     setTimeout(poll, 2500);
   }
 }
@@ -4105,7 +4409,7 @@ poll();
 
 PROBE_PAGE = """<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>PROBE - SMART</title>""" + BASE_HEAD + """</head>
-<body>""" + NAV.format(h="", p="active", s="", a="") + """
+<body>""" + NAV.format(ver=VERSION, h="", p="active", s="", a="") + """
 <div class="wrap">
   <div class="card">
     <h3>فحص سريع (PROBE - SMART)</h3>
@@ -4304,13 +4608,40 @@ def index():
     return index_page()
 
 
+
+def _save_ip_upload(req):
+    """يحفظ ملف الامتدادات المرفوع (أو النص الملصوق) بعد تنظيفه، ويعيد مساره. يعيد "" إذا لم يُرفع شيء."""
+    up = req.files.get("ip_file_upload")
+    pasted = (req.form.get("ip_text") or "").strip()
+    has_file = bool(up and up.filename)
+    if not has_file and not pasted:
+        return "", {}
+    raw = up.read(IMPORT_MAX_BYTES) if has_file else b""
+    text = raw.decode("utf-8", errors="ignore") + "\n" + pasted
+    parsed = parse_target_lines(text)
+    ips, nets, doms = sorted_parsed(parsed)
+    pre = parsed.get("pre", {})
+    lines = [f"{d} {pre[d]}" if d in pre else d for d in doms] + ips + nets
+    folder = os.path.join(os.getcwd(), "uploads")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "subs_" + os.urandom(4).hex() + ".txt")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return path, {"ports": sorted(parsed.get("ports", set()))}
+
+
 @app.route("/scan", methods=["POST"])
 def start_scan():
     f = request.form
     mode = f.get("mode", "single")
     target = (f.get("target") or "").strip()
+    saved_path, file_info = _save_ip_upload(request)
+    ip_file = saved_path or (f.get("ip_file") or "").strip()
     if not target:
-        return redirect(url_for("index"))
+        if not ip_file:
+            return redirect(url_for("index"))
+        mode = "list"
+        target = "قائمة الامتدادات (" + os.path.basename(ip_file) + ")"
     ports_preset = f.get("ports_preset", "auto")
     ports_custom = (f.get("ports_custom") or "").strip()
     timeout, workers, retries = pick_timing(f.get("profile", "wifi"), f.get("timeout"), f.get("workers"))
@@ -4326,13 +4657,13 @@ def start_scan():
         "methods": methods,
         "features": {"follow": bool(f.get("follow")), "tech": bool(f.get("tech")),
                      "whois": bool(f.get("whois")), "ping": bool(f.get("ping")),
-                     "dns": bool(f.get("dns")), "subresources": bool(f.get("sub"))},
-        "keep": bool(f.get("keep")),
-        "offline": bool(f.get("offline")),
+                     "dns": bool(f.get("dns")), "subresources": bool(f.get("sub")),                     "subresources_allhosts": bool(f.get("sub_all"))},
+        "keep": bool(f.get("keep")),        "offline": bool(f.get("offline")),
         "resolve_save": bool(f.get("resolve_save")),
         "resolve_only": bool(f.get("resolve_only")),
         "pause": bool(f.get("pause")),
-        "ip_file": (f.get("ip_file") or "").strip(),
+        "ip_file": ip_file,
+        "file_ports": file_info.get("ports", []),
         "max_subs": max_subs,
         "save_history": bool(f.get("save_history")),
     }
@@ -4344,8 +4675,11 @@ def start_scan():
         "status": "running", "stage": "", "stages": [], "pct": None,
         "waiting": False, "decision": "", "logs": [],
         "subs_works": [], "subs_dead": [], "subs_junk": [], "subs_total": 0,
+        "stage_timings": [], "source_stats": [],
+        "features_summary": {"methods": methods, **params["features"]},
         "ips_ready": False, "ips_count": 0, "ips_text": "",
-        "open_list": [], "results": [], "lan_rows": [], "counters": {},
+        "open_list": [], "results": [], "lan_rows": [], "counters": {}, "scan_ips": [],
+        "successful_domains": [], "failed_domains": [], "successful_ips": [], "failed_ips": [],
         "dns": None, "error": None,
         "params": params, "event": threading.Event(), "action": None,
     }
@@ -4379,11 +4713,33 @@ def job_next(job_id):
 
 @app.route("/api/job/<job_id>")
 def api_job(job_id):
+    # Never build/copy the full result payload while holding JOBS_LOCK.
+    # Result preparation can be expensive and must not block scan progress updates.
     with JOBS_LOCK:
         job = JOBS.get(job_id)
         if not job:
             return jsonify({"error": "not_found"}), 404
-        return jsonify(_public(job))
+        status = job.get("status")
+        if status in ("running", "waiting"):
+            keys = ("id", "created_at", "mode", "target", "status", "stage",
+                    "stages", "stage_timings", "pct", "waiting", "decision",
+                    "logs", "subs_total", "ips_ready", "ips_count", "counters",
+                    "error", "ports_spec", "source_stats", "features_summary")
+            data = {k: job.get(k) for k in keys}
+            # Mutable progress collections are copied while protected by the lock.
+            for key in ("stages", "stage_timings", "logs", "source_stats"):
+                if isinstance(data.get(key), list):
+                    data[key] = list(data[key])
+            if isinstance(data.get("counters"), dict):
+                data["counters"] = dict(data["counters"])
+        else:
+            # The worker has marked the job terminal. Take a shallow snapshot and
+            # do all expensive result-set construction/compaction after unlocking.
+            snapshot = dict(job)
+            data = None
+    if data is None:
+        data = _public(snapshot, compact=True)
+    return jsonify(data)
 
 
 @app.route("/api/job/<job_id>/export/<fmt>")
@@ -4408,6 +4764,26 @@ def export_job(job_id, fmt):
     if fmt == "subs_ips.txt":
         return Response(job.get("ips_text") or "", mimetype="text/plain",
                         headers={"Content-Disposition": f"attachment; filename={esc(job['target'])}.subs_ips.txt"})
+    text_exports = {
+        "successful_domains.txt": ("successful_domains", lambda x: x.get("domain", "")),
+        "failed_domains.txt": ("failed_domains", lambda x: x.get("domain", "")),
+        "successful_ips.txt": ("successful_ips", lambda x: x.get("ip", "")),
+        "failed_ips.txt": ("failed_ips", lambda x: x.get("ip", "")),
+    }
+    if fmt in text_exports:
+        key, value_fn = text_exports[fmt]
+        lines = [value_fn(x) for x in (data.get(key) or []) if value_fn(x)]
+        return Response("\n".join(lines) + ("\n" if lines else ""), mimetype="text/plain",
+                        headers={"Content-Disposition": f"attachment; filename=benscan_{job_id}_{fmt}"})
+    if fmt == "results-success.json":
+        payload = {"successful_domains": data.get("successful_domains") or [], "successful_ips": data.get("successful_ips") or []}
+        return Response(json.dumps(payload, ensure_ascii=False, indent=2), mimetype="application/json",
+                        headers={"Content-Disposition": f"attachment; filename=benscan_{job_id}_successful.json"})
+    if fmt == "html":
+        rows = data.get("open_list") or []
+        body = "".join(f"<tr><td>{esc(x.get('host'))}</td><td>{esc(x.get('ip'))}</td><td>{esc(x.get('port'))}</td><td>{esc(x.get('tcp_ms'))}</td></tr>" for x in rows)
+        page = "<!doctype html><html lang='ar'><meta charset='utf-8'><h1>BenScan report</h1><p>"+esc(data.get("target"))+"</p><table border='1'><tr><th>Host</th><th>IP</th><th>Port</th><th>TCP ms</th></tr>"+body+"</table></html>"
+        return Response(page,mimetype="text/html",headers={"Content-Disposition":f"attachment; filename=benscan_{job_id}.html"})
     if fmt == "csv":
         buf = io.StringIO()
         cols = ["host", "ip", "port", "class", "status_code", "server", "cdn", "tech", "tls_version", "title"]
@@ -4579,8 +4955,8 @@ def about():
     <p><strong>اللغات:</strong> العربية، الفرنسية، والوضع المزدوج.</p>
     <hr>
     <p><strong>المطوّر:</strong> بن شوشة عبد المؤمن</p>
-    <p><strong>إصدار التطبيق:</strong> 1.0</p>
-    <p><strong>محرك الفحص:</strong> 7.5-fr</p>
+    <p><strong>إصدار التطبيق:</strong> {APP_VERSION}</p>
+    <p><strong>محرك الفحص:</strong> {ENGINE_VERSION}</p>
     <p><strong>حقوق النشر:</strong> © 2026 BenScan</p>
     <p class="meta">للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.</p>
   </div>
@@ -4588,7 +4964,204 @@ def about():
 </body></html>"""
 
 
+def _find_available_port(host, preferred_port=5000, attempts=20):
+    """Use the preferred port when free; otherwise select an available local port."""
+    candidates = [preferred_port] + [0] * max(0, attempts - 1)
+    for candidate in candidates:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind((host, candidate))
+            selected = sock.getsockname()[1]
+            sock.close()
+            return selected
+        except OSError:
+            sock.close()
+    raise RuntimeError("No available local port found")
+
+
+
+# ===================== استيراد القوائم =====================
+IMPORT_CACHE = {}
+IMPORT_CACHE_LOCK = threading.Lock()
+IMPORT_MAX_BYTES = 2 * 1024 * 1024
+IMPORT_MAX_LINES = 50000
+_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+_CIDR_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}$")
+
+
+def parse_target_lines(text):
+    """يحلل قائمة أهداف مختلطة: IP، CIDR، دومين، رابط كامل، وسطر 'هدف منفذ'."""
+    ips, nets, doms, bad, ports = set(), set(), set(), [], set()
+    pre = {}
+    for lineno, raw in enumerate(text.splitlines()[:IMPORT_MAX_LINES], 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p for p in re.split(r"[\s,;]+", line) if p]
+        tok = parts[0]
+        second = parts[1] if len(parts) > 1 else ""
+        pre_ip = None
+        try:
+            ipaddress.ip_address(second)
+            pre_ip = second
+        except ValueError:
+            pass
+        port_tok = (parts[2] if len(parts) > 2 else "") if pre_ip else second
+        port = int(port_tok) if port_tok.isdigit() else None
+        if _CIDR_RE.match(tok):
+            try:
+                nets.add(str(ipaddress.ip_network(tok, strict=False)))
+            except ValueError:
+                bad.append((lineno, line[:120], "شبكة CIDR غير صالحة"))
+            continue
+        t = re.sub(r"^[a-z][a-z0-9+.-]*://", "", tok.lower()).split("@")[-1].split("/")[0]
+        if t.count(":") == 1 and not t.startswith("["):
+            t, p2 = t.split(":")
+            if port is None and p2.isdigit():
+                port = int(p2)
+        t = t.strip("[]").rstrip(".")
+        if not t:
+            bad.append((lineno, line[:120], "سطر فارغ بعد التنظيف"))
+            continue
+        try:
+            ips.add(str(ipaddress.ip_address(t)))
+        except ValueError:
+            if _DOMAIN_RE.match(t) or (_LABEL_RE.fullmatch(t) and len(t) <= 63):
+                doms.add(t)
+                if pre_ip:
+                    pre[t] = pre_ip
+            else:
+                bad.append((lineno, line[:120], "ليس IP ولا دومين صالحاً"))
+                continue
+        if port is not None and 0 < port < 65536:
+            ports.add(port)
+    return {"ip": ips, "cidr": nets, "domain": doms, "invalid": bad, "ports": ports, "pre": pre}
+
+
+def sorted_parsed(parsed):
+    ips = sorted(parsed["ip"], key=lambda s: ipaddress.ip_address(s))
+    nets = sorted(parsed["cidr"], key=lambda s: (ipaddress.ip_network(s).version,
+                                                 int(ipaddress.ip_network(s).network_address),
+                                                 ipaddress.ip_network(s).prefixlen))
+    doms = sorted(parsed["domain"], key=lambda d: list(reversed(d.split("."))))
+    return ips, nets, doms
+
+
+def group_ips_24(ips):
+    groups = {}
+    for ip in ips:
+        if ":" in ip:
+            key = "IPv6"
+        else:
+            key = ".".join(ip.split(".")[:3]) + ".0/24"
+        groups.setdefault(key, []).append(ip)
+    return groups
+
+
+def _import_list_html(items, limit=300):
+    if not items:
+        return '<p class="meta">لا شيء</p>'
+    shown = "".join('<div class="ltr">' + esc(x) + "</div>" for x in items[:limit])
+    more = ""
+    if len(items) > limit:
+        more = '<p class="meta">و' + str(len(items) - limit) + " أخرى، حمّل الملف للقائمة الكاملة</p>"
+    return '<div class="linklist">' + shown + "</div>" + more
+
+
+def _import_preview_html(token, parsed):
+    ips, nets, doms = sorted_parsed(parsed)
+    ip_groups = group_ips_24(ips)
+    ip_html = "".join('<details><summary>' + esc(k) + " (" + str(len(v)) + ")</summary>" + _import_list_html(v) + "</details>"
+                      for k, v in ip_groups.items()) or '<p class="meta">لا شيء</p>'
+    dom_groups = {}
+    for d in doms:
+        dom_groups.setdefault(".".join(d.split(".")[-2:]), []).append(d)
+    dom_html = "".join('<details><summary>' + esc(k) + " (" + str(len(v)) + ")</summary>" + _import_list_html(v) + "</details>"
+                       for k, v in sorted(dom_groups.items())) or '<p class="meta">لا شيء</p>'
+    bad_items = [str(ln) + ": " + raw + " — " + why for ln, raw, why in parsed["invalid"]]
+    links = [("ip", "IP"), ("cidr", "CIDR"), ("domain", "دومينات"), ("ports", "المنافذ"), ("invalid", "المرفوضة")]
+    dl = " ".join('<a class="btn sec" href="/import/export/' + token + "/" + k + '">' + label + " ⬇</a>" for k, label in links)
+    summary = ('<p class="meta">IP: ' + str(len(ips)) + " | CIDR: " + str(len(nets)) + " | دومينات: " + str(len(doms))
+               + " | منافذ: " + str(len(parsed["ports"])) + " | مرفوضة: " + str(len(parsed["invalid"])) + "</p>")
+    return ('<div class="card"><h4>النتيجة</h4>' + summary +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap">' + dl + "</div></div>"
+            '<div class="card"><h4>IP (' + str(len(ips)) + ') مجمّعة حسب /24</h4>' + ip_html + "</div>"
+            '<div class="card"><h4>CIDR (' + str(len(nets)) + ")</h4>" + _import_list_html(nets) + "</div>"
+            '<div class="card"><h4>دومينات (' + str(len(doms)) + ') مجمّعة حسب الدومين الأساسي</h4>' + dom_html + "</div>"
+            '<div class="card"><h4>مرفوضة (' + str(len(bad_items)) + ")</h4>" + _import_list_html(bad_items) + "</div>")
+
+
+def _import_page(token=None, error=None):
+    head = ('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1"><title>استيراد القوائم</title>'
+            + BASE_HEAD + "</head><body>" + nav("") + '<div class="wrap">')
+    form = ('<div class="card"><h3>استيراد قائمة أهداف</h3>'
+            '<p class="meta">ألصق قائمة أو ارفع ملف .txt أو .csv. يقبل: IP، CIDR، دومين، رابط كامل، وسطر "هدف منفذ".</p>'
+            '<form method="post" enctype="multipart/form-data">'
+            '<textarea name="text" rows="6" style="width:100%" placeholder="10.0.0.1&#10;10.0.0.0/24&#10;example.com&#10;https://x.example.com/path 443"></textarea>'
+            '<p><input type="file" name="file" accept=".txt,.csv"></p>'
+            '<button class="btn" type="submit">تحليل وترتيب</button></form></div>')
+    body = form
+    if error:
+        body += '<div class="card"><span class="badge err">خطأ</span> ' + esc(error) + "</div>"
+    if token:
+        with IMPORT_CACHE_LOCK:
+            parsed = IMPORT_CACHE.get(token)
+        if parsed:
+            body += _import_preview_html(token, parsed)
+    return head + body + "</div></body></html>"
+
+
+@app.route("/import", methods=["GET"])
+def import_form():
+    return _import_page()
+
+
+@app.route("/import", methods=["POST"])
+def import_submit():
+    text = request.form.get("text") or ""
+    f = request.files.get("file")
+    if f and f.filename:
+        raw = f.read(IMPORT_MAX_BYTES + 1)
+        if len(raw) > IMPORT_MAX_BYTES:
+            return _import_page(error="الملف أكبر من 2MB"), 413
+        text = raw.decode("utf-8", errors="ignore") + "\n" + text
+    if not text.strip():
+        return _import_page(error="لم تُدخل نصاً ولا ملفاً"), 400
+    parsed = parse_target_lines(text)
+    token = os.urandom(6).hex()
+    with IMPORT_CACHE_LOCK:
+        IMPORT_CACHE[token] = parsed
+        while len(IMPORT_CACHE) > 20:
+            IMPORT_CACHE.pop(next(iter(IMPORT_CACHE)))
+    return _import_page(token=token)
+
+
+@app.route("/import/export/<token>/<kind>")
+def import_export(token, kind):
+    with IMPORT_CACHE_LOCK:
+        parsed = IMPORT_CACHE.get(token)
+    if not parsed or kind not in ("ip", "cidr", "domain", "ports", "invalid"):
+        return "not found", 404
+    ips, nets, doms = sorted_parsed(parsed)
+    if kind == "ip":
+        lines = ips
+    elif kind == "cidr":
+        lines = nets
+    elif kind == "domain":
+        lines = doms
+    elif kind == "ports":
+        lines = [str(p) for p in sorted(parsed["ports"])]
+    else:
+        lines = [str(ln) + "\t" + raw + "\t" + why for ln, raw, why in parsed["invalid"]]
+    return Response("\n".join(lines) + "\n", mimetype="text/plain",
+                    headers={"Content-Disposition": "attachment; filename=list_" + kind + ".txt"})
+
+
 if __name__ == "__main__":
-    host = os.environ.get("BENSCAN_HOST", "0.0.0.0")
-    port = int(os.environ.get("BENSCAN_PORT", "5000"))
-    app.run(host=host, port=port, debug=False, threaded=True)
+    host = os.environ.get("BENSCAN_HOST", "127.0.0.1")
+    requested_port = int(os.environ.get("BENSCAN_PORT", "5000"))
+    port = _find_available_port(host, requested_port)
+    print(f"BenScan test server: http://{host}:{port}")
+    print("Stop with Ctrl+C")
+    app.run(host=host, port=port, debug=False, threaded=True, use_reloader=False)
