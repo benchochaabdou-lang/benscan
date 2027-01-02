@@ -3444,6 +3444,8 @@ def esc(s):
 
 
 def pick_ports(preset, custom):
+    if preset == "all":
+        return list(range(1, 65536))
     if preset == "25":
         return list(bs.COMMON_25)
     if preset == "100":
@@ -3467,6 +3469,9 @@ def pick_timing(profile, timeout_v, workers_v):
         w = int(workers_v) if workers_v else w
     except ValueError:
         pass
+    # Mobile-friendly safety ceiling; avoids profile defaults spawning 64–128 workers on phones.
+    w = max(1, min(w, 32))
+    t = max(0.2, min(t, 30.0))
     return t, w, r
 
 
@@ -4048,7 +4053,7 @@ table{max-width:100%;}table th,table td{vertical-align:top;}@media(max-width:600
 
 NAV = """
 <header>
-  <strong>BenScan 1.3 TEST</strong>
+  <strong>BenScan 1.12 TEST</strong>
   <a href="/" class="{h}">الفحص</a>
   <a href="/probe" class="{p}">فحص سريع (PROBE)</a>
   <a href="/history" class="{s}">السجل المحفوظ</a>
@@ -4072,7 +4077,7 @@ def index_page():
             f"<span class='meta'>{esc(j['created_at'])}</span></li>" for j in jobs)
     jobs_html = f"<ul>{job_items}</ul>" if jobs else "<p class='meta'>لا توجد فحوصات حالية.</p>"
     return f"""<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>BenScan 1.3 TEST</title>{BASE_HEAD}</head>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>BenScan 1.12 TEST</title>{BASE_HEAD}</head>
 <body>{nav('home')}
 <div class="wrap">
   <div class="card">
@@ -4121,9 +4126,11 @@ def index_page():
             <option value="auto">Auto (8 منافذ)</option>
             <option value="25" selected>Common (25)</option>
             <option value="100">Top 100</option>
+            <option value="all">ALL (1–65535) — متقدم وبطيء جداً</option>
             <option value="custom">مخصص</option>
           </select>
           <input type="text" name="ports_custom" placeholder="80,443,8080" style="margin-top:6px">
+          <p class="hint">ALL يفحص 65,535 منفذاً؛ قد يستغرق وقتاً طويلاً ويستهلك موارد الهاتف. لا تختَره إلا عند الحاجة.</p>
         </div>
         <div>
           <label>Timeout (ثانية، اختياري)</label>
@@ -4926,8 +4933,8 @@ def about():
     <p><strong>اللغات:</strong> العربية، الفرنسية، والوضع المزدوج.</p>
     <hr>
     <p><strong>المطوّر:</strong> بن شوشة عبد المؤمن</p>
-    <p><strong>إصدار التطبيق:</strong> 1.3 TEST</p>
-    <p><strong>محرك الفحص:</strong> 7.5-fr</p>
+    <p><strong>إصدار التطبيق:</strong> 1.12 TEST</p>
+    <p><strong>محرك الفحص:</strong> 7.5-fr (مضمّن)</p>
     <p><strong>حقوق النشر:</strong> © 2026 BenScan</p>
     <p class="meta">للاستخدام على الشبكات والأجهزة التي تملكها أو لديك تصريح بفحصها فقط.</p>
   </div>
@@ -4961,42 +4968,65 @@ _CIDR_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}$")
 
 
 def parse_target_lines(text):
-    """يحلل قائمة أهداف مختلطة: IP، CIDR، دومين، رابط كامل، وسطر 'هدف منفذ'."""
+    """يحلل كل العناصر في السطر الواحد؛ لا يهمل IP إذا جاء بعد دومين أو العكس."""
     ips, nets, doms, bad, ports = set(), set(), set(), [], set()
-    for lineno, raw in enumerate(text.splitlines()[:IMPORT_MAX_LINES], 1):
+    for lineno, raw in enumerate((text or "").splitlines()[:IMPORT_MAX_LINES], 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        parts = [p for p in re.split(r"[\s,;]+", line) if p]
-        tok = parts[0]
-        port = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
-        if _CIDR_RE.match(tok):
+        parts = [p.strip().strip("\\"'") for p in re.split(r"[\\s,;]+", line) if p.strip()]
+        line_bad = []
+        for token in parts:
+            if token.isdigit():
+                try:
+                    value = int(token)
+                    if 1 <= value <= 65535:
+                        ports.add(value)
+                        continue
+                except ValueError:
+                    pass
+            candidate = token.strip()
+            explicit_port = None
             try:
-                nets.add(str(ipaddress.ip_network(tok, strict=False)))
+                if "://" in candidate:
+                    parsed_url = urllib.parse.urlsplit(candidate)
+                    candidate = parsed_url.hostname or ""
+                    explicit_port = parsed_url.port
+                elif candidate.startswith("[") and "]" in candidate:
+                    host_part, _, tail = candidate[1:].partition("]")
+                    candidate = host_part
+                    if tail.startswith(":") and tail[1:].isdigit():
+                        explicit_port = int(tail[1:])
+                elif candidate.count(":") == 1 and not candidate.startswith("["):
+                    host_part, port_part = candidate.rsplit(":", 1)
+                    if port_part.isdigit() and 1 <= int(port_part) <= 65535:
+                        candidate, explicit_port = host_part, int(port_part)
             except ValueError:
-                bad.append((lineno, line[:120], "شبكة CIDR غير صالحة"))
-            continue
-        t = re.sub(r"^[a-z][a-z0-9+.-]*://", "", tok.lower()).split("@")[-1].split("/")[0]
-        if t.count(":") == 1 and not t.startswith("["):
-            t, p2 = t.split(":")
-            if port is None and p2.isdigit():
-                port = int(p2)
-        t = t.strip("[]").rstrip(".")
-        if not t:
-            bad.append((lineno, line[:120], "سطر فارغ بعد التنظيف"))
-            continue
-        try:
-            ips.add(str(ipaddress.ip_address(t)))
-        except ValueError:
-            if _DOMAIN_RE.match(t):
-                doms.add(t)
-            else:
-                bad.append((lineno, line[:120], "ليس IP ولا دومين صالحاً"))
+                line_bad.append("منفذ URL غير صالح")
                 continue
-        if port is not None and 0 < port < 65536:
-            ports.add(port)
+            candidate = candidate.strip().lower().rstrip(".")
+            if not candidate:
+                line_bad.append("عنوان فارغ")
+                continue
+            if _CIDR_RE.fullmatch(candidate):
+                try:
+                    nets.add(str(ipaddress.ip_network(candidate, strict=False)))
+                except ValueError:
+                    line_bad.append("شبكة CIDR غير صالحة")
+                continue
+            try:
+                ips.add(str(ipaddress.ip_address(candidate)))
+            except ValueError:
+                if _DOMAIN_RE.fullmatch(candidate):
+                    doms.add(candidate)
+                else:
+                    line_bad.append("عنصر غير صالح: " + token[:60])
+                    continue
+            if explicit_port is not None:
+                ports.add(explicit_port)
+        if line_bad:
+            bad.append((lineno, line[:120], "؛ ".join(line_bad)))
     return {"ip": ips, "cidr": nets, "domain": doms, "invalid": bad, "ports": ports}
-
 
 def sorted_parsed(parsed):
     ips = sorted(parsed["ip"], key=lambda s: ipaddress.ip_address(s))
