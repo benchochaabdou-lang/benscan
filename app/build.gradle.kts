@@ -13,8 +13,8 @@ android {
         applicationId = "com.benscan.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1" // Public release version
+        versionCode = 13
+        versionName = "1.13" // BenScan Android app version
 
         ndk {
             abiFilters += listOf(
